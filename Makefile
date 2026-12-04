@@ -40,3 +40,16 @@ else
 package: build
 endif
 	TALA_GO="$(GO)" bash scripts/package.sh
+
+NOTES_LAB_DIR := $(CURDIR)/experiments/notes-lab
+TALA_TEST_SUMMARY_RUNTIME ?= $(CURDIR)/third_party/build-llama/bin/llama-server
+TALA_TEST_SUMMARY_MODEL ?= $(HOME)/Library/Application Support/Tala/models/qwen3.5-4b-Q4_K_M.gguf
+TALA_NOTES_LAB_RESULT ?= $(NOTES_LAB_DIR)/.local/run.json
+
+.PHONY: notes-lab-generate notes-lab
+notes-lab-generate:
+	TALA_TEST_SUMMARY_RUNTIME="$(TALA_TEST_SUMMARY_RUNTIME)" TALA_TEST_SUMMARY_MODEL="$(TALA_TEST_SUMMARY_MODEL)" TALA_NOTES_LAB_RESULT="$(TALA_NOTES_LAB_RESULT)" \
+		$(GO) test ./internal/app -run '^TestMeetingNotesLab$$' -count=1 -v -timeout 30m
+
+notes-lab:
+	$(GO) run ./experiments/notes-lab -run "$(TALA_NOTES_LAB_RESULT)"

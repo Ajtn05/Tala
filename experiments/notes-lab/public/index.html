@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Tala Notes Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/markdown-it.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">Tala <span>Notes Lab</span></div>
+      <div class="round-info">
+        <div class="round-progress">
+          <progress id="progress" value="0" max="1" aria-label="Comparisons voted"></progress>
+          <span id="progress-text">Loading round</span>
+        </div>
+        <button id="results-button" class="dark-button" type="button" disabled>Results</button>
+      </div>
+    </div>
+  </header>
+  <main class="workspace" id="main">
+    <p id="load-status" role="status">Loading comparisons…</p>
+    <div id="review" hidden>
+      <header class="case-header">
+        <div class="case-copy">
+          <p class="case-meta" id="case-meta"></p>
+          <h1 id="case-title" tabindex="-1"></h1>
+          <p class="lede">Which reads more like your own notes, with the right details filled in?</p>
+        </div>
+        <label class="case-select" for="case-select">
+          <span>Meeting</span>
+          <select id="case-select"></select>
+        </label>
+      </header>
+      <div class="desk">
+        <aside class="source" aria-labelledby="source-title">
+          <h2 id="source-title">Original material</h2>
+          <section class="source-notes" aria-labelledby="typed-title">
+            <h3 id="typed-title">Typed notes</h3>
+            <div id="typed-notes" class="notebook"></div>
+          </section>
+          <details id="transcript-details">
+            <summary>Transcript</summary>
+            <ol id="transcript" class="transcript"></ol>
+          </details>
+          <details id="rubric-details">
+            <summary>What to check</summary>
+            <ul id="rubric" class="rubric"></ul>
+          </details>
+        </aside>
+        <div class="comparison">
+          <div class="comparison-bar">
+            <div class="match-count">
+              <span id="pair-number"></span>
+              <span id="saved" class="saved" role="status"></span>
+            </div>
+            <div class="legend" aria-label="Output text color key">
+              <span><i></i> Original wording</span>
+              <span><i></i> Rewritten or added</span>
+            </div>
+          </div>
+          <div id="candidates" class="candidates"></div>
+          <div class="neutral-votes">
+            <button class="outline-button" data-choice="tie" type="button">Both are equally good</button>
+            <button class="outline-button" data-choice="neither" type="button">Neither works</button>
+          </div>
+          <div class="review-footer">
+            <label class="comment-label" for="comment">What tipped your vote? <span>Optional</span></label>
+            <textarea id="comment" maxlength="2000" rows="2" placeholder="e.g. B kept the condition on the launch date."></textarea>
+            <div class="review-actions">
+              <button class="outline-button" id="previous" type="button">Previous</button>
+              <button class="outline-button" id="next" type="button">Next</button>
+              <button class="outline-button" id="save-comment" type="button" hidden>Save comment</button>
+              <button class="outline-button next-unreviewed" id="next-unreviewed" type="button">Next unvoted</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="page-footer">
+        <span>Fictional meeting data</span>
+        <span id="model"></span>
+      </footer>
+    </div>
+  </main>
+  <template id="candidate-template">
+    <article class="candidate">
+      <header class="candidate-header">
+        <span class="candidate-letter" aria-hidden="true"></span>
+        <h2></h2>
+      </header>
+      <div class="candidate-content">
+        <div class="notebook"></div>
+        <details class="evidence">
+          <summary>Transcript evidence</summary>
+          <ul></ul>
+        </details>
+      </div>
+      <footer class="candidate-footer">
+        <button class="vote-button" type="button"></button>
+      </footer>
+    </article>
+  </template>
+  <dialog id="results" aria-labelledby="results-title">
+    <div class="dialog-header">
+      <h2 id="results-title">Round results</h2>
+      <form method="dialog"><button class="outline-button" type="submit">Close</button></form>
+    </div>
+    <div id="results-body"></div>
+  </dialog>
+</body>
+</html>

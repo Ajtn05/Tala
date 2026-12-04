@@ -329,6 +329,34 @@ func TestHostedMeetingRequiresMatchingProviderAndKeepsKeysOutOfSettings(t *testi
 	if _, err := c.GenerateMeetingSummary(request); err != nil {
 		t.Fatal(err)
 	}
+	for _, preset := range []struct{ style, instructions string }{
+		{"topic-document", meetingDocumentInstructions},
+		{"topic-document-v2", meetingDocumentRefinedInstructions},
+	} {
+		if _, err := c.ConfigureMeetingPrompts(models.MeetingPrompts{DocumentStyle: preset.style}); err != nil {
+			t.Fatal(err)
+		}
+		wantInstructions = preset.instructions
+		wantContent = `{"markdown":"## Launch\n- Ship on Wednesday.","evidence":[{"text":"Ship on Wednesday.","quote":"Ship on Wednesday."}]}`
+		for _, notes := range []string{"Launch date", ""} {
+			if _, err := c.SaveMeetingNotes(meeting.ID, notes); err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.GenerateMeetingSummary(request)
+			if err != nil || result.Summary != "## Launch\n- Ship on Wednesday." {
+				t.Fatalf("document preset %s with notes %q = %+v, %v", preset.style, notes, result, err)
+			}
+		}
+		if err := c.Configure(models.Settings{Language: "en"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Models.Settings().MeetingPrompts.DocumentStyle; got != preset.style {
+			t.Fatalf("recognition save lost document style: %q", got)
+		}
+	}
+	if _, err := c.ConfigureMeetingPrompts(models.MeetingPrompts{DocumentStyle: "unknown"}); err == nil {
+		t.Fatal("accepted an unknown note style")
+	}
 	if _, err := c.RemoveMeetingProviderKey("openai"); err != nil || c.meetingSummaryLocked().Ready {
 		t.Fatalf("removing the credential left the provider active: %v", err)
 	}

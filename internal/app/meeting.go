@@ -73,6 +73,11 @@ var meetingPromptDefaults = models.MeetingPrompts{
 func (c *Controller) ConfigureMeetingPrompts(prompts models.MeetingPrompts) (models.MeetingPrompts, error) {
 	c.settingsMu.Lock()
 	defer c.settingsMu.Unlock()
+	switch prompts.DocumentStyle {
+	case "", "topic-document", "topic-document-v2":
+	default:
+		return models.MeetingPrompts{}, errors.New("choose an available meeting note style")
+	}
 	prompts.Summary = strings.TrimSpace(prompts.Summary)
 	prompts.Enhancement = strings.TrimSpace(prompts.Enhancement)
 	// Store overrides only so resetting follows the defaults in future releases.
@@ -254,7 +259,13 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 			defer runtime.close()
 			complete = runtime.completeMeeting
 		}
-		if v.Meeting != nil && strings.TrimSpace(v.Meeting.Notes) != "" {
+		if prompts.DocumentStyle == "topic-document" || prompts.DocumentStyle == "topic-document-v2" {
+			instructions := meetingDocumentInstructions
+			if prompts.DocumentStyle == "topic-document-v2" {
+				instructions = meetingDocumentRefinedInstructions
+			}
+			summary, err = enhanceMeetingDocument(ctx, v, complete, instructions, preview)
+		} else if v.Meeting != nil && strings.TrimSpace(v.Meeting.Notes) != "" {
 			instructions := prompts.Enhancement
 			if instructions == "" {
 				instructions = meetingPromptDefaults.Enhancement

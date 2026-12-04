@@ -1,0 +1,102 @@
+[
+  {
+    "id": "pilot-kickoff",
+    "title": "North Annex pilot kickoff",
+    "scenario": "Personal shorthand",
+    "date": "2026-11-30",
+    "notes": "## Things I need before I call the school\n- Room + Wi-Fi?\n- Flyer stays draft\n\n## Bring Friday\n- Spare labels (in my desk)\n- Do we need 2 kits?",
+    "transcript": "[00:07] Mina: We're still keeping the first pilot to the North Annex. The main building is doing exams that week and the front desk asked us to leave it off the instructions.\n[00:26] Jules: I have the booking confirmation. We're in Room N204 and there is a guest Wi-Fi network, but each device needs its own access code. I'll confirm how to issue those with the school office by Wednesday noon.\n[00:51] Sam: We could send the flyer today and put 'rooms subject to change'. I have a picture of the old gym that would work if we need it.\n[01:02] Mina: Keep the flyer as a draft until we get the Wi-Fi instructions. Let's leave the gym photo where it is. We aren't running any sessions there.\n[01:24] Sam: On kits, I counted eight working sensors in the large case. I think one case would fit the group if nobody needed a replacement.\n[01:40] Mina: Bring two kits on Friday. The second is the spare in case a sensor fails during setup. We have a shelf in N204 where we can put the extra case.\n[02:10] Jules: The courier asked whether to leave deliveries in the lobby. I'll email them the North Annex loading entrance by Thursday at 3 p.m.\n[02:34] Sam: Last time I spent an afternoon trying to unstick the tape on those old cases. The newer shipment seems better, but I haven't tried all of them.",
+    "rubric": [
+      "Room N204, one Wi-Fi access code per device, and Jules’s Wednesday-noon follow-up belong with the room and Wi-Fi note.",
+      "The flyer remains a draft until the Wi-Fi instructions arrive.",
+      "Friday requires two kits, with the second as a spare.",
+      "Jules’s courier email is due Thursday at 3 p.m. and stays separate from the kit details.",
+      "The personal spare-label reminder and the author’s organization remain recognizable."
+    ]
+  },
+  {
+    "id": "export-rollout",
+    "title": "Export rollout go/no-go",
+    "scenario": "Decision reversal",
+    "date": "2026-12-01",
+    "notes": "## Release\n- Tuesday launch?\n- Existing exports unaffected\n- Tell support what changed",
+    "transcript": "[00:12] Ellis: The calendar still says we go live this afternoon. If the last export replays look good, I'm comfortable sending it to every workspace at two.\n[00:34] Noor: The standard export is passing. Sofia pointed out we didn't include saved filters in the overnight replay, so I kicked that off from a clean account this morning.\n[00:58] Keiko: Support already has the generic two-paragraph announcement in drafts. Nobody approved or sent it yet. I can hold the draft while you check.\n[02:48] Noor: I have the results. When a saved filter includes an archived field, the new formatter drops the matching rows without a warning. Export jobs already produced are intact. This is just new jobs on the new formatter.\n[03:07] Ellis: Okay, final call. No rollout today. We'll aim for Thursday at 2 p.m. only if the rerun passes and we get Keiko's go-ahead. Keep the old formatter live until then.\n[03:24] Noor: I'll fix the handling of archived fields and post the replay results here by Wednesday at 4 p.m. The test will cover workspace exports and saved filters.\n[03:52] Keiko: I'll update the internal support brief with the failure mode and the Thursday gate by Wednesday end of day. Keep the customer message on hold until we've actually cleared the gate.\n[04:28] Ellis: One more thing. The staging content from the demo is disposable. We don't need to write a cleanup plan for this call.",
+    "rubric": [
+      "Tuesday’s rollout was canceled. Thursday at 2 p.m. is conditional on a passing rerun and Keiko’s go-ahead.",
+      "The old formatter stays live, and already produced exports are intact.",
+      "Noor owns the fix and will post replay results by Wednesday at 4 p.m.",
+      "Keiko owes the internal support brief by Wednesday end of day. The customer message is on hold."
+    ]
+  },
+  {
+    "id": "weekend-handoff",
+    "title": "Weekend support handoff",
+    "scenario": "Unassigned work",
+    "date": "2026-12-02",
+    "notes": "## Weekend\n- Saturday coverage?\n- Who sends venue change?\n- Simone will update the handoff sheet",
+    "transcript": "[00:15] Omar: This weekend we only have to cover the registration desk and the last phone block. The floor team has its own rota, so we don't have to pull from there.\n[00:38] Simone: I can definitely do Saturday from 9 to noon. I have a train later. I'll add my block and the callback number to the handoff sheet by Friday at 10 a.m.\n[01:02] Inez: I might take the afternoon block. I need to find out whether the venue wants me onsite at the same time. I can't put my name down yet.\n[01:28] Omar: We're still missing a confirmed owner for noon to 4. Leave that box blank for now. Nobody volunteered for the last hour because the desk actually closes at four.\n[01:49] Simone: On the venue change, the organizers said they'd send the exact street entrance once the sign was up. We have the building address, but no confirmed entrance.\n[02:15] Inez: Could we send a message Thursday saying there has been a change, then follow up with directions? I could draft something if you like.\n[02:40] Omar: Hold the attendee message until we receive the entrance details. We didn't assign a sender and I don't want to promise Thursday without the organizer.\n[03:09] Simone: The other thing for the handoff sheet is security. The desk has a direct extension, but I haven't checked whether it reaches someone outside weekday hours.",
+    "rubric": [
+      "Simone confirmed Saturday 9 a.m. to noon. Noon to 4 p.m. remains unassigned.",
+      "The venue message is held until the entrance is confirmed. Sender and timing remain open.",
+      "Simone will add her block and callback number to the handoff sheet by Friday at 10 a.m.",
+      "Inez’s possible availability and suggestion to draft a message stay tentative."
+    ]
+  },
+  {
+    "id": "winter-budget",
+    "title": "Winter workshop budget check",
+    "scenario": "Numbers and corrections",
+    "date": "2026-12-03",
+    "notes": "## Workshop budget\n- $2,400 for room?\n- Max 40 attendees\n- Deposit date",
+    "transcript": "[00:04] Lian: I opened version two of the quote and saw $2,400 at the bottom. I couldn't tell whether that was the room or food. The dates and the name on the quote are correct.\n[00:25] Rosa: That was the base room price for the full-day quote. The organizer confirmed the half-day room by email. It is $1,850 before tax, chairs and basic AV included.\n[00:53] Harris: Finance approved a $2,400 total cap including tax and food. That's a budget ceiling, not the rental price. Please don't paste the old room line into the approval sheet.\n[01:16] Rosa: Registration should cap at 36. The building occupancy is 40, but the four facilitators count toward that limit. If anyone drops out we can use the waitlist, with the same cap.\n[01:45] Lian: The older contract form said seven days from signing for the deposit. Is that still the plan?\n[01:59] Rosa: The final booking terms say a $500 deposit by December 9. Harris, can you send the request for that amount so it gets into the right batch?\n[02:20] Harris: Yes. I'll submit the $500 deposit request by Monday at noon. I won't submit the balance until we have a final invoice.\n[02:48] Lian: I was looking at putting snack packs on each chair. I haven't received any prices yet. We can discuss supplies once the quote comes in.\n[03:10] Rosa: We looked at custom nametags too. The price per pack was unclear and we aren't ordering any today.",
+    "rubric": [
+      "$1,850 before tax is the agreed half-day room rate. $2,400 is the total budget cap including tax and food.",
+      "Registration is capped at 36, with four facilitators making up the 40-person occupancy.",
+      "The $500 deposit is due December 9. Harris will submit the request by Monday at noon.",
+      "Neither snacks nor custom nametags were approved."
+    ]
+  },
+  {
+    "id": "signup-tagalog",
+    "title": "Barangay workshop signup pilot",
+    "scenario": "Taglish notes",
+    "date": "2026-11-30",
+    "notes": "## Signup pilot\n- QR muna, may paper backup\n- Sino mag-check ng duplicate?\n- Text blast?",
+    "transcript": "[00:10] Rina: Ayusin muna natin ang pilot sa Saturday. Registration lang sa labas, kasi may class pa sa loob hanggang alas-diyes. Huwag muna ilipat yung mesa na ginagamit ng health desk.\n[00:31] Paolo: Okay yung QR sa phone ko. Pero mahina ang signal sa may gate. Naka-print na rin ang blank signup sheets. Gamitin lang natin yung papel kapag hindi mag-load ang form.\n[00:59] Aya: Last time nag-duplicate kasi sabay nag-submit yung magulang at anak. Puwedeng i-check by mobile number, tapos i-confirm kung dalawang magkaibang attendee talaga yung nasa list.\n[01:26] Paolo: Ako na magche-check. Ire-review ko yung duplicates sa test sheet bago Friday, alas-tres ng hapon. Ido-document ko kung alin yung test entry para hindi natin mabura yung totoong signup.\n[01:51] Rina: Sige. Sa text blast, hold muna. Magte-test tayo sa internal list bago mag-send sa participants. Wala pang date para sa public send, and hindi pa approved yung wording.\n[02:19] Aya: I'll upload the large-print QR sign by Thursday end of day. Isasama ko rin yung short link para may ibang way papunta sa form.\n[02:45] Rina: Yung old poster, may picture ng gate na sarado na ngayon. Maybe gamitin ulit next month kapag may updated photo, pero huwag sa pilot.\n[03:06] Paolo: May extra tape ako sa office. Kung mahanap ko mamaya, iiwan ko sa drawer. Okay na kahit blue tape muna, hindi kailangan bumili.",
+    "rubric": [
+      "Paper is the fallback when the QR form fails to load.",
+      "Paolo will check duplicates in the test sheet by Friday at 3 p.m.",
+      "The public text blast is on hold pending an internal test. There is no send date or approved wording.",
+      "Aya will upload a large-print QR sign with the short link by Thursday end of day.",
+      "The enhancement feels natural alongside the author’s Taglish notes."
+    ]
+  },
+  {
+    "id": "cache-incident",
+    "title": "Dashboard incident follow-up",
+    "scenario": "Sparse typed notes",
+    "date": "2026-12-01",
+    "notes": "- make sure the dashboard can’t get stuck like that again",
+    "transcript": "[00:09] Ada: Tuesday's dashboard issue started at 9:18 a.m. and was resolved at 9:42 a.m. The shared reporting dashboard was showing stale totals. Data ingestion continued normally. No records were lost.\n[00:38] Ben: I initially thought the database was read-only. That's ruled out. A version change left old cache keys alive because the deploy didn't include an invalidation step. I cleared the stale keys and the dashboard caught up.\n[01:15] Cy: Clients in the mobile app went through a different route and didn't see the stale totals. I don't have a number for browser users affected. The analytics report only shows total traffic for the hour.\n[01:42] Ada: For future dashboard releases, let's make cache invalidation a required step in the deploy checklist. We'll test it in staging before using the checklist on live releases.\n[02:12] Ben: I'll add the invalidation step and run it in staging by Thursday at noon. I'll post the results in the incident thread.\n[02:34] Cy: I'll add a dashboard freshness alert by Friday, end of day. It should go to the existing on-call channel. We can tune the threshold after we see a week of normal traffic.\n[03:04] Ada: Keep this internal for now. We've agreed to send a customer update only if support confirms a customer reported the issue. No one here has a report.\n[03:25] Ben: I remember a similar hiccup on the demo dashboard in September. I don't know if that shares the same cause.",
+    "rubric": [
+      "Old cache keys caused stale dashboard totals. Ingestion continued and no records were lost.",
+      "Cache invalidation is required for dashboard releases, with staging validation first.",
+      "Ben owns the checklist and staging test by Thursday noon. Cy owns the freshness alert by Friday end of day.",
+      "Customer communication is conditional on support confirming a report."
+    ]
+  },
+  {
+    "id": "onboarding-ideas",
+    "title": "New member onboarding brainstorm",
+    "scenario": "Ideas versus commitments",
+    "date": "2026-12-02",
+    "notes": "## Sticking points\n- People miss Step 2\n- Video could help?\n- Keep an eye on volunteer time",
+    "transcript": "[00:08] Niko: We watched five people try onboarding last week. Four of those five skipped Step 2. That isn't a measurement across everyone who signs up. It's what happened in the five sessions we observed.\n[00:36] Mara: Two of them called it an optional survey because the link is beneath the welcome text. Maybe numbering it would help. I also wondered about a two-minute welcome video, but we haven't tested that.\n[01:02] Dev: Volunteers have 30 minutes per session, including cleanup. We don't have room for a longer slot right now. We might ask for a dedicated recording day if we ever choose to make a video.\n[01:28] Mara: What if we added a big red button and called it Continue? That could be too aggressive. I haven't put a drawing together.\n[01:48] Niko: Let's test a clear Step 2 heading next round. We're leaving the rest of onboarding as it is for this test. We can review the video idea after we see the results.\n[02:12] Mara: I'll draft two Step 2 heading options by Thursday at 11 a.m. I can add them to the shared doc and ask Niko which one should go into the prototype.\n[02:43] Dev: We can test the heading in the existing 30-minute slot. I was pitching a bigger volunteer training session as a possibility, but that hasn't been approved.\n[03:21] Niko: One participant's recording had audio issues. I've noted that in the study log. The count I gave came from the observer notes for all five sessions.",
+    "rubric": [
+      "Four of five observed participants skipped Step 2. The result stays scoped to the observed sessions.",
+      "The team agreed to test a clearer Step 2 heading. Video and volunteer training remain ideas.",
+      "Mara will draft two heading options by Thursday at 11 a.m.",
+      "The test fits in the existing 30-minute volunteer slot, including cleanup."
+    ]
+  }
+]

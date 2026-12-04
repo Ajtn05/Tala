@@ -675,6 +675,31 @@ test("meeting prompts can be edited, saved independently of recognition, and res
   assert.equal(save.disabled, true);
 });
 
+test("document note styles save, survive navigation, and restore custom prompts", async () => {
+  const defaults = { summary: "Default summary", enhancement: "Default enhancement" };
+  const h = harness({ snapshot: {
+    meetingPromptDefaults: defaults,
+    settings: { meetingPrompts: { enhancement: "My custom prompt" } },
+  }, results: { meetingPrompts: (data) => data } });
+  await flush();
+  vm.runInContext('navigate("settings")', h.context);
+  const style = h.element("#meeting-document-style");
+  const save = h.element("#save-meeting-prompts");
+  for (const value of ["topic-document", "topic-document-v2", ""]) {
+    style.value = value;
+    style.onchange();
+    assert.equal(h.element("#meeting-custom-prompts").hidden, !!value);
+    assert.equal(save.disabled, false);
+    vm.runInContext('navigate("history"); navigate("settings")', h.context);
+    assert.equal(style.value, value);
+    await save.onclick();
+    const data = h.requests.findLast((request) => request.action === "meetingPrompts").data;
+    assert.equal(data.documentStyle, value);
+    assert.equal(data.enhancement, "My custom prompt");
+    assert.equal(save.disabled, true);
+  }
+});
+
 test("hosted enhancement sends a provider-scoped request only after confirmation", async () => {
   let allowed = false;
   const prompts = [];

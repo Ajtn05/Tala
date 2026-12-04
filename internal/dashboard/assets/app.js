@@ -1950,12 +1950,22 @@ function meetingPromptSettings() {
   if (!state.meetingPromptDefaults) return "";
   return `<details class="meeting-prompt-settings" ${meetingPromptDraft ? "open" : ""}>
     <summary>Prompts</summary>
-    <p>Prompts apply to all providers. Tala keeps the structured output format. Clear a prompt to use its default.</p>
+    <label class="field"><span>Note style</span>
+      <select id="meeting-document-style" aria-describedby="meeting-document-style-help">
+        <option value="">Keep original outline</option>
+        <option value="topic-document">Topic notes</option>
+        <option value="topic-document-v2">Topic notes refined</option>
+      </select>
+    </label>
+    <p id="meeting-document-style-help">Topic notes rewrites and organizes the full notebook. Refined emphasizes direct wording, source details, and explicit commitments.</p>
+    <div id="meeting-custom-prompts">
+    <p>Custom prompts apply to Keep original outline. Clear a prompt to use its default.</p>
     ${meetingPromptFields.map(({ id, label, description }) => `<label class="field">
       <span>${label}</span><textarea id="meeting-prompt-${id}" rows="8" aria-describedby="meeting-prompt-${id}-help"></textarea>
     </label><div class="meeting-prompt-options"><p id="meeting-prompt-${id}-help">${description}</p>
       <button class="text-button" id="reset-meeting-prompt-${id}" aria-label="Reset ${label.toLowerCase()} prompt to default">Reset to default</button>
     </div>`).join("")}
+    </div>
     <div class="controls"><button id="save-meeting-prompts" class="primary">Save prompts</button></div>
   </details>`;
 }
@@ -1964,21 +1974,27 @@ function bindMeetingPromptSettings() {
   const defaults = state.meetingPromptDefaults;
   if (!defaults) return;
   const save = $("#save-meeting-prompts");
-  const saved = { ...defaults, ...state.settings.meetingPrompts };
+  const saved = { documentStyle: "", ...defaults, ...state.settings.meetingPrompts };
+  const style = $("#meeting-document-style");
   function sync() {
     const draft = meetingPromptDraft || saved;
+    style.value = draft.documentStyle || "";
+    style.disabled = savingMeetingPrompts;
+    $("#meeting-custom-prompts").hidden = !!draft.documentStyle;
     for (const { id } of meetingPromptFields) {
       const editor = $(`#meeting-prompt-${id}`);
       if (editor.value !== draft[id]) editor.value = draft[id];
       editor.readOnly = savingMeetingPrompts;
       $(`#reset-meeting-prompt-${id}`).disabled = savingMeetingPrompts || draft[id] === defaults[id];
     }
-    save.disabled = savingMeetingPrompts || !meetingPromptFields.some(({ id }) => (draft[id].trim() || defaults[id]) !== saved[id]);
+    save.disabled = savingMeetingPrompts || (draft.documentStyle === saved.documentStyle &&
+      !meetingPromptFields.some(({ id }) => (draft[id].trim() || defaults[id]) !== saved[id]));
   }
   function edit(id, value) {
     meetingPromptDraft = { ...(meetingPromptDraft || saved), [id]: value };
     sync();
   }
+  style.onchange = () => edit("documentStyle", style.value);
   for (const { id } of meetingPromptFields) {
     const editor = $(`#meeting-prompt-${id}`);
     editor.oninput = () => edit(id, editor.value);

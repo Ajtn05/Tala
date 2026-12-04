@@ -95,6 +95,8 @@ Stop recording, then choose **Enhance notes**. Tala preserves your original note
 
 By default, enhancement runs on your Mac with **Qwen3.5 4B Q4** after a one-time download shared with contextual transcript review. In **Settings → Meeting notes**, you can use an eligible ChatGPT plan or supply your own Google Gemini, OpenAI, or Anthropic Claude API key. Tala asks before sending the meeting’s notes and transcript text. Editing your original notes or correcting transcript text marks an older enhancement as out of date.
 
+Under **Settings → Meeting notes → Prompts → Note style**, choose **Topic notes** for a complete notebook organized by subject, or **Topic notes refined** for a version that emphasizes direct wording, source details, and explicit commitments. Both can rewrite shorthand and add topic sections. **Keep original outline** adds details beneath your written lines and supports custom prompts.
+
 Use **Preview Markdown** to check headings, lists, and task boxes. Copy or export the note version you are viewing. Transcript exports stay inside the transcript drawer. See the [meeting notes guide](docs/meetings.md) for provider setup, custom prompts, and the local workflow.
 
 ### Review wording while recording

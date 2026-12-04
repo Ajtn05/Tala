@@ -19,7 +19,9 @@ Use **Back** at the top of a transcript to return to the view you opened it from
 
 ## Customize the prompts
 
-Open **Settings → Meeting notes → Prompts** to edit the instructions for an empty notebook or a notebook with written notes. Select **Save prompts** to apply your changes to future enhancements with any provider. Use **Reset to default** and save to restore Tala’s instructions for that mode. Tala still uses its structured output format.
+Open **Settings → Meeting notes → Prompts** and choose a **Note style**. **Topic notes** produces a complete notebook organized by subject, with supporting sub-bullets and relevant next steps. **Topic notes refined** uses the tested revision that emphasizes direct wording, precise source details, and explicit commitments. Both work with written notes or an empty notebook and all supported providers. Select **Save prompts** to apply the choice.
+
+Choose **Keep original outline** to use custom instructions for an empty notebook or a notebook with written notes. Use **Reset to default** and save to restore Tala’s instructions for that mode. Tala retains your custom text when you switch to a topic style.
 
 Long results can span multiple model requests. If two partial summaries are too large to combine in one request, Tala keeps both in the final notes. Each request uses the selected model’s context and output token budgets.
 

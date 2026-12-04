@@ -104,8 +104,9 @@ type Settings struct {
 }
 
 type MeetingPrompts struct {
-	Summary     string `json:"summary,omitempty"`
-	Enhancement string `json:"enhancement,omitempty"`
+	DocumentStyle string `json:"documentStyle,omitempty"`
+	Summary       string `json:"summary,omitempty"`
+	Enhancement   string `json:"enhancement,omitempty"`
 }
 
 func (s Settings) ReviewModelID(recordingModelID string) string {
