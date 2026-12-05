@@ -66,9 +66,9 @@
     <section class="wrap meeting-feature" id="meeting-notes" aria-labelledby="meeting-title">
       <div class="meeting-copy">
         <h2 id="meeting-title">From meeting notes to minutes.</h2>
-        <p>On Mac, choose <strong>Start meeting</strong> to open a Markdown notebook while Tala transcribes your microphone and system audio in the background.</p>
+        <p>On Mac, open <strong>Record</strong> and choose <strong>Start meeting</strong> to open a Markdown notebook while Tala transcribes your microphone and system audio in the background.</p>
         <p>After the call, <strong>Enhance notes</strong> adds deadlines, decisions, and action items from the transcript to a separate, editable copy. You can check the transcript and export either version as Markdown.</p>
-        <p>Enhance on your Mac, connect an eligible ChatGPT plan, or bring your own Gemini, OpenAI, or Claude API key.</p>
+        <p>Choose <strong>Topic notes</strong> to organize a recap by subject. Enhance on your Mac, connect an eligible ChatGPT plan, or bring your own Gemini, OpenAI, or Claude API key.</p>
         <a class="meeting-guide" href="https://github.com/Ajtn05/Tala/blob/main/docs/meetings.md">Read the meeting notes guide</a>
       </div>
       <figure class="product-shot">
@@ -144,7 +144,7 @@
         </div>
         <figure class="product-shot">
           <a href="screenshots/home.png">
-            <img src="screenshots/home.png" width="2200" height="1600" alt="Tala’s macOS dashboard with live recording, file and link imports, and recent sessions" loading="lazy">
+            <img src="screenshots/home.png" width="1640" height="1200" alt="Tala’s macOS dashboard with Record and Import above recent sessions" loading="lazy">
           </a>
           <figcaption>Tala’s macOS dashboard with sample sessions.</figcaption>
         </figure>
@@ -158,7 +158,7 @@
         </figure>
         <figure class="product-shot">
           <a href="screenshots/import.png">
-            <img src="screenshots/import.png" width="2200" height="1794" alt="Tala’s link import form with an editable transcript name and start and end timestamps" loading="lazy">
+            <img src="screenshots/import.png" width="1640" height="1400" alt="Tala’s open Import panel with an editable transcript name and time range" loading="lazy">
           </a>
           <figcaption>Name an import and transcribe just the section you need.</figcaption>
         </figure>
@@ -170,7 +170,7 @@
       <ol class="steps">
         <li>
           <h3>Bring the audio</h3>
-          <p>Open <strong>New transcription</strong> to record, drop in a file, or paste a supported link.</p>
+          <p>In <strong>New transcription</strong>, choose <strong>Record</strong> or <strong>Import</strong> to bring in your audio.</p>
         </li>
         <li>
           <h3>Find the good bits</h3>
@@ -188,7 +188,7 @@
         <div class="download-copy">
           <h2 id="install-title">Get Tala</h2>
           <p>Use the meeting notebook and live note previews on Apple silicon Macs, or run local transcription with the Linux x86-64 CLI.</p>
-          <p><a href="https://github.com/Ajtn05/Tala/releases/tag/v1.4.1">See what’s new in Tala 1.4.1</a></p>
+          <p><a href="https://github.com/Ajtn05/Tala/releases/tag/v1.5.0">See what’s new in Tala 1.5.0</a></p>
         </div>
         <div class="download-actions">
           <a class="button primary" href="https://github.com/Ajtn05/Tala/releases/latest/download/Tala.dmg">Download for macOS</a>
@@ -199,15 +199,15 @@
         <article>
           <h3>Set up the Mac app</h3>
           <ol class="setup-steps">
-            <li><strong>Install Tala.</strong> On macOS 14.2 or later, open the disk image, drag Tala into Applications, and open it from there.</li>
+            <li><strong>Install Tala.</strong> On macOS 14.2 or later, open the disk image, drag Tala into Applications, and open it from there. You can follow or skip the first-launch walkthrough.</li>
             <li><strong>Approve Tala if macOS blocks it.</strong> After trying to open Tala, go to <strong>System Settings → Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, and choose <strong>Open Anyway</strong>. Confirm when prompted. <a href="https://support.apple.com/en-ph/102445">See Apple’s instructions</a>.</li>
-            <li><strong>Set up transcription.</strong> In <strong>Settings → Transcription models</strong>, download <strong>Everyday &amp; Live</strong> (about 574 MB) or choose an existing supported model.</li>
-            <li><strong>Start a recording.</strong> Open <strong>New transcription</strong> and choose an audio source, or use <strong>Start meeting</strong> to open the notebook. Allow audio and Documents access when macOS asks.</li>
+            <li><strong>Set up transcription.</strong> In <strong>Settings → Models</strong>, download <strong>Everyday &amp; live</strong> (about 574 MB) or choose an existing supported model.</li>
+            <li><strong>Start a recording.</strong> Open <strong>New transcription → Record</strong>, choose an audio source, and select <strong>Start recording</strong> or <strong>Start meeting</strong>. Allow audio and Documents access when macOS asks.</li>
           </ol>
         </article>
         <article>
           <h3>Import files or links</h3>
-          <p>FFmpeg, ffprobe, and yt-dlp come with Tala. Once Whisper is ready, open <strong>New transcription</strong> to add a file or paste a supported link.</p>
+          <p>FFmpeg, ffprobe, and yt-dlp come with Tala. Once Whisper is ready, open <strong>Import</strong> to choose a file or paste a supported link. You can also drop a file onto Tala.</p>
         </article>
       </div>
       <details class="setup">

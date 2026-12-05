@@ -15,26 +15,24 @@
 </p>
 
 <p align="center">
-  <a href="#new-in-tala-140">What’s new</a> ·
+  <a href="#new-in-tala-150">What’s new</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
 Tala is free, open source, and runs **Whisper locally** on macOS and Linux. After the initial model download, live recording and local-file transcription work offline. The macOS app can also enhance meeting notes offline after a separate model download.
 
-## New in Tala 1.4.0
+## New in Tala 1.5.0
 
-**Start meeting** opens a Markdown notebook while Tala transcribes your microphone and system audio in the background. After the meeting, **Enhance notes** fills in details from the transcript. Your original notes and the editable enhanced version each have their own tab. You can open the transcript at any time to check a detail.
+Choose **Record** for live transcription or meeting notes and **Import** for files or supported links. The macOS home screen keeps recent sessions in view and shows the queue after you submit an import.
 
-[![Tala’s Enhanced notes tab showing a meeting recap with decisions, a deadline, and action items](docs/screenshots/meeting-enhanced.png)](docs/screenshots/meeting-enhanced.png)
+[![Tala’s Record and Import options above a list of recent sessions](docs/screenshots/home.png)](docs/screenshots/home.png)
 
-*The notebook shows a sample meeting.*
+- Browse the six Settings sections. Tala opens **Media imports** when an active URL import reports a sign-in error.
+- Organize a meeting recap by topic using **Topic notes** or **Topic notes refined**. Tala can run enhancement on your Mac or with a supported hosted provider.
+- Follow or skip the walkthrough on first launch.
 
-- **Write, preview, and share Markdown.** Keep headings and checklists, preview drafts, and copy or export either notes version. Open the same notebook on imported recordings and saved transcripts.
-- **Choose how to enhance.** Run Qwen3.5 4B Q4 on your Mac, connect an eligible ChatGPT plan, or use a Google Gemini, OpenAI, or Anthropic Claude API key. Tala asks before sending notes and transcript text to a hosted provider.
-- **Set your own instructions.** Customize one prompt for extending your notes and another for creating a recap from an empty notebook.
-
-[Meeting notes guide](docs/meetings.md) · [1.4.1 release notes](docs/releases/v1.4.1.md) · [1.4.0 release notes](docs/releases/v1.4.0.md)
+[Meeting notes guide](docs/meetings.md) · [1.5.0 release notes](docs/releases/v1.5.0.md) · [Earlier releases](https://github.com/Ajtn05/Tala/releases)
 
 ## What you can do
 
@@ -64,8 +62,8 @@ Tala includes FFmpeg, ffprobe, and yt-dlp. Once Whisper is set up, you can impor
 ### macOS
 
 1. **Install Tala.** Open `Tala.dmg` and drag Tala to Applications on macOS 14.2 or later. If macOS blocks the ad-hoc signed app, use **System Settings → Privacy & Security → Open Anyway**.
-2. **Set up Whisper.** In **Settings → Transcription models**, download **Everyday & live** (Whisper Large v3 Turbo Q5, about 547 MiB), or choose an existing supported file. Tala verifies each model before use.
-3. **Make a transcript.** Open **New transcription** to record audio, drop a file, or paste a link. Grant audio capture and Documents access when macOS prompts you.
+2. **Set up Whisper.** In **Settings → Models**, download **Everyday & live** (Whisper Large v3 Turbo Q5, about 547 MiB), or choose an existing supported file. Tala verifies each model before use.
+3. **Make a transcript.** In **New transcription**, choose **Record** or **Import**. Grant audio capture and Documents access when macOS prompts you.
 
 On macOS, transcripts live in `~/Documents/Tala/`. Settings and model downloads live in `~/Library/Application Support/Tala/`.
 
@@ -126,7 +124,7 @@ New installations start with **Whisper Large v3 Turbo Q5** selected and live rev
 | **A separate live review model.** Try Turbo Q5 for capture and Large v3 for audio review. | A second Whisper model can recheck difficult speech and uses extra memory while recording. |
 | **Enhanced meeting notes.** Record with Turbo Q5 and run Qwen after stopping. | Tala frees Whisper memory before loading Qwen. The same download can suggest edits during capture if you enable text review. You can also offload enhancement with your own provider API key. |
 
-In **Settings → Transcription models**, download the models you want or open **Use an existing model file** to reuse a supported Whisper GGML file. On Linux, `tala --help` lists the available models and `tala --model-id MODEL_ID --ensure-model` installs the one you choose. Download sizes are model file sizes. Actual memory use also includes inference buffers and depends on the setup.
+In **Settings → Models**, download the models you want or open **Use an existing model file** to reuse a supported Whisper GGML file. On Linux, `tala --help` lists the available models and `tala --model-id MODEL_ID --ensure-model` installs the one you choose. Download sizes are model file sizes. Actual memory use also includes inference buffers and depends on the setup.
 
 The **Model** picker beside recording and in import review applies to that transcription. Set **Before transcription** to **Ask each time** if you prefer to pick for every run. Queued jobs keep their model when you change the default or retry.
 
@@ -136,7 +134,7 @@ Open **Import** to choose a file or paste a link and select **Fetch details**. Y
 
 Only the selected audio is transcribed. Subtitle timestamps retain the source timeline. URL imports download the complete source before processing the selection.
 
-For files or links with long pauses, enable **Settings → Recognition → Skip nearly silent import windows**, or pass `--skip-quiet-imports` in the CLI. Source timestamps are preserved. Leave the option off for very faint recordings.
+For files or links with long pauses, enable **Settings → Transcription → Skip nearly silent audio in imports**, or pass `--skip-quiet-imports` in the CLI. Source timestamps are preserved. Leave the option off for very faint recordings.
 
 ### Use a link that needs sign-in
 
@@ -194,7 +192,7 @@ Tala stores models, settings, transcripts, corrections, and queued imports outsi
 <details>
 <summary><strong>How fast and accurate is it?</strong></summary>
 
-Tala uses Metal acceleration on macOS and CPU inference on Linux. On M5-class Macs running macOS 26 or later, Tala can use Metal tensor acceleration. **Settings → Transcription models** shows its status once the model loads. Speed depends on hardware, recording length, and audio content. Vocabulary hints can help with names and specialist words but do not guarantee spelling.
+Tala uses Metal acceleration on macOS and CPU inference on Linux. On M5-class Macs running macOS 26 or later, Tala can use Metal tensor acceleration. **Settings → Models** shows its status once the model loads. Speed depends on hardware, recording length, and audio content. Vocabulary hints can help with names and specialist words but do not guarantee spelling.
 
 </details>
 
