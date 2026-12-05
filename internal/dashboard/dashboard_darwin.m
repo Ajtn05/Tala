@@ -27,6 +27,20 @@ extern void goDashboardReady(void);
 @property(strong) NSStatusItem *statusItem;
 @end
 static TalaDashboard *host;
+static NSArray<NSString *> *dashboardPreferenceKeys(void) {
+ return @[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts",@"walkthrough"];
+}
+static void injectDashboardPreferences(WKUserContentController *controller) {
+ NSMutableDictionary *preferences=[NSMutableDictionary dictionary];
+ for(NSString *key in dashboardPreferenceKeys()){
+  NSString *value=[NSUserDefaults.standardUserDefaults stringForKey:[@"Tala." stringByAppendingString:key]];
+  if(value)preferences[key]=value;
+ }
+ NSData *prefs=[NSJSONSerialization dataWithJSONObject:preferences options:0 error:nil];
+ NSString *prefsJSON=[[NSString alloc]initWithData:prefs encoding:NSUTF8StringEncoding];
+ [controller removeAllUserScripts];
+ [controller addUserScript:[[WKUserScript alloc]initWithSource:[NSString stringWithFormat:@"window.talaPreferences=%@;",prefsJSON] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+}
 static void request(NSString *action,id data) {
  NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"id":@(-1),@"action":action,@"data":data?:NSNull.null} options:0 error:nil];
  NSString *text=[[NSString alloc]initWithData:json encoding:NSUTF8StringEncoding];goDashboardMessage((char *)text.UTF8String);
@@ -62,7 +76,7 @@ static void sendEvent(NSString *type,id data) {
   sendEvent(@"reply",@{@"id":message.body[@"id"]?:@(-1),@"result":NSNull.null});
   return;
  }
- if([message.body[@"action"] isEqual:@"preference"]){NSDictionary *data=message.body[@"data"];if([@[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts"] containsObject:data[@"key"]]&&[data[@"value"] isKindOfClass:NSString.class]){[NSUserDefaults.standardUserDefaults setObject:data[@"value"] forKey:[@"Tala." stringByAppendingString:data[@"key"]]];}return;}
+ if([message.body[@"action"] isEqual:@"preference"]){NSDictionary *data=message.body[@"data"];if([dashboardPreferenceKeys() containsObject:data[@"key"]]&&[data[@"value"] isKindOfClass:NSString.class]){[NSUserDefaults.standardUserDefaults setObject:data[@"value"] forKey:[@"Tala." stringByAppendingString:data[@"key"]]];}return;}
  NSData *data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:nil];
  if(data.length>4*1024*1024)return;
  NSString *s=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];goDashboardMessage((char*)s.UTF8String);
@@ -89,7 +103,11 @@ static void sendEvent(NSString *type,id data) {
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {diagnostic(error.localizedDescription);}
 - (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {diagnostic(error.localizedDescription);}
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {diagnostic(@"Dashboard loaded");goDashboardMessage("{\"id\":0,\"action\":\"snapshot\"}");}
-- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {diagnostic(@"Web content process terminated");[web reload];}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+ diagnostic(@"Web content process terminated");
+ injectDashboardPreferences(web.configuration.userContentController);
+ [web reload];
+}
 @end
 @interface TalaApplicationDelegate : NSObject <NSApplicationDelegate>
 @end
@@ -136,12 +154,11 @@ void dashboardInit(const char *html) {
  [[NSDistributedNotificationCenter defaultCenter] addObserverForName:activationName() object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n){dashboardShow();}];
  WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];configuration.websiteDataStore=[WKWebsiteDataStore nonPersistentDataStore];
  [configuration.userContentController addScriptMessageHandler:host name:@"tala"];
- NSMutableDictionary *preferences=[NSMutableDictionary dictionary];for(NSString *key in @[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts"]){NSString *value=[NSUserDefaults.standardUserDefaults stringForKey:[@"Tala." stringByAppendingString:key]];if(value)preferences[key]=value;}
- NSData *prefs=[NSJSONSerialization dataWithJSONObject:preferences options:0 error:nil];NSString *prefsJSON=[[NSString alloc]initWithData:prefs encoding:NSUTF8StringEncoding];
- [configuration.userContentController addUserScript:[[WKUserScript alloc]initWithSource:[NSString stringWithFormat:@"window.talaPreferences=%@;",prefsJSON] injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
- host.web=[[TalaWebView alloc]initWithFrame:NSMakeRect(0,0,1100,760) configuration:configuration];host.web.UIDelegate=host;host.web.navigationDelegate=host;
+ injectDashboardPreferences(configuration.userContentController);
+ NSRect dashboardFrame=NSMakeRect(0,0,820,600);
+ host.web=[[TalaWebView alloc]initWithFrame:dashboardFrame configuration:configuration];host.web.UIDelegate=host;host.web.navigationDelegate=host;
  [host.web registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
- host.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1100,760) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+ host.window=[[NSWindow alloc]initWithContentRect:dashboardFrame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
  host.window.title=@"Tala";host.window.minSize=NSMakeSize(680,480);host.window.delegate=host;host.window.releasedWhenClosed=NO;
  host.window.titlebarAppearsTransparent=YES;host.window.titleVisibility=NSWindowTitleHidden;host.window.toolbarStyle=NSWindowToolbarStyleUnifiedCompact;
  [host.window center];

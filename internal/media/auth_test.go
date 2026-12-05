@@ -189,3 +189,40 @@ func TestCookieExportValidationDoesNotEchoContents(t *testing.T) {
 		}
 	}
 }
+
+func TestYTDLPClassifiesSignInFailures(t *testing.T) {
+	for _, test := range []struct {
+		message     string
+		needsSignIn bool
+	}{
+		{"Sign in to confirm your age", true},
+		{"You must log in to continue", true},
+		{"Could not copy Chrome cookie database", true},
+		{"This content requires authentication", true},
+		{"Authentication failed", true},
+		{"Connection closed while fetching https://example.org/login", false},
+		{"Unable to download video: HTTP Error 403: Forbidden", false},
+	} {
+		t.Run(test.message, func(t *testing.T) {
+			cause := errors.New(test.message)
+			_, err := ytDLPExecute(context.Background(), URLAuth{}, nil, func([]string) ([]byte, error) {
+				return nil, cause
+			})
+			if !errors.Is(err, cause) || RequiresURLSignIn(err) != test.needsSignIn {
+				t.Fatalf("unexpected sign-in classification: %v", err)
+			}
+		})
+	}
+
+	auth := URLAuth{Browser: "other", CookiesFile: filepath.Join(t.TempDir(), "missing-cookies.txt")}
+	_, err := ytDLPExecute(context.Background(), auth, nil, func([]string) ([]byte, error) {
+		t.Fatal("started yt-dlp without the selected cookie file")
+		return nil, nil
+	})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected missing cookie file: %v", err)
+	}
+	if !RequiresURLSignIn(err) {
+		t.Fatalf("expected sign-in recovery for a missing cookie file: %v", err)
+	}
+}

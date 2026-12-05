@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -179,29 +180,42 @@ func ytDLPOutput(ctx context.Context, auth URLAuth, args ...string) ([]byte, err
 	return ytDLPExecute(ctx, auth, args, func(args []string) ([]byte, error) { return output(ctx, "yt-dlp", args...) })
 }
 
+type urlSignInError struct{ error }
+
+func (e urlSignInError) Unwrap() error { return e.error }
+
+// RequiresURLSignIn reports whether an import can be retried with updated browser sign-in settings.
+func RequiresURLSignIn(err error) bool {
+	var signIn urlSignInError
+	return errors.As(err, &signIn)
+}
+
+var ytDLPErrorURL = regexp.MustCompile(`(?i)https?://\S+`)
+var ytDLPErrorSignIn = regexp.MustCompile(`(?i)\b(?:sign[ -]?in|log[ -]?in|signed in|logged in|cookies?|requires authentication|authentication (?:is )?(?:required|failed))\b`)
+
 func ytDLPExecute(ctx context.Context, auth URLAuth, args []string, execute func([]string) ([]byte, error)) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := auth.Validate(); err != nil {
-		return nil, err
+		return nil, urlSignInError{err}
 	}
 	prefix := []string{"--ignore-config", "--no-cookies"}
 	if auth.CookiesFile != "" {
 		path, cleanup, err := temporaryCookies(auth.CookiesFile)
 		if err != nil {
-			return nil, err
+			return nil, urlSignInError{err}
 		}
 		defer cleanup()
 		prefix = append(prefix, "--cookies", path)
 	} else if auth.Browser != "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return nil, urlSignInError{err}
 		}
 		selector, err := auth.browserSelector(home, runtime.GOOS)
 		if err != nil {
-			return nil, err
+			return nil, urlSignInError{err}
 		}
 		prefix = append(prefix, "--cookies-from-browser", selector)
 	}
@@ -209,9 +223,8 @@ func ytDLPExecute(ctx context.Context, auth URLAuth, args []string, execute func
 	if err == nil || ctx.Err() != nil {
 		return b, err
 	}
-	message := strings.ToLower(err.Error())
-	if strings.Contains(message, "sign in") || strings.Contains(message, "sign-in") || strings.Contains(message, "login") || strings.Contains(message, "cookies") {
-		return nil, fmt.Errorf("%w\nUse the URL sign-in helper to select the browser/profile or a fresh cookies.txt export, then fetch details or retry. If browser cookies cannot be read, close the browser and retry; check any macOS Keychain or file-access prompt. Some site restrictions still require an updated yt-dlp or remain unsupported", err)
+	if ytDLPErrorSignIn.MatchString(ytDLPErrorURL.ReplaceAllString(err.Error(), "")) {
+		return nil, urlSignInError{fmt.Errorf("%w\nUse the URL sign-in helper to select the browser/profile or a fresh cookies.txt export, then fetch details or retry. If browser cookies cannot be read, close the browser and retry; check any macOS Keychain or file-access prompt. Some site restrictions still require an updated yt-dlp or remain unsupported", err)}
 	}
 	return nil, err
 }

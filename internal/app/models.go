@@ -107,8 +107,28 @@ func (c *Controller) jobModelLocked(job Job) models.Status {
 }
 
 func (c *Controller) Configure(s models.Settings) error {
+	return c.configure(func(models.Settings) models.Settings { return s })
+}
+
+func (c *Controller) ConfigureRecognition(language, prompt string, skipQuietImports bool) error {
+	return c.configure(func(s models.Settings) models.Settings {
+		s.Language, s.Prompt, s.SkipQuietImports = language, prompt, skipQuietImports
+		return s
+	})
+}
+
+func (c *Controller) ConfigureModelFiles(path, dir string) error {
+	return c.configure(func(s models.Settings) models.Settings {
+		s.ModelPath, s.ModelDir = path, dir
+		return s
+	})
+}
+
+func (c *Controller) configure(update func(models.Settings) models.Settings) error {
 	c.settingsMu.Lock()
 	defer c.settingsMu.Unlock()
+	old := c.Models.Settings()
+	s := update(old)
 	if err := s.URLAuth.Validate(); err != nil {
 		return err
 	}
@@ -123,7 +143,6 @@ func (c *Controller) Configure(s models.Settings) error {
 	c.modelBusy = true
 	c.mu.Unlock()
 	defer c.finishModelOperation()
-	old := c.Models.Settings()
 	// Model preferences have their own controls, so a recognition save cannot overwrite them.
 	s.DefaultModel, s.AskModel = old.DefaultModel, old.AskModel
 	s.LiveReview, s.LiveReviewModel = old.LiveReview, old.LiveReviewModel

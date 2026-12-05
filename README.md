@@ -89,7 +89,7 @@ Choose **Microphone only**, **System audio only**, or **Microphone + system audi
 
 ### Capture a meeting and write notes
 
-On macOS, choose **Start meeting** from **New transcription**. Tala opens a focused notebook and captures your microphone and system audio in the background. Write in **Your notes** and choose **Save notes**. The transcript is collapsed; open it when you need to check a detail. Unsaved drafts remain available when you switch sessions or reopen Tala.
+On macOS, open **New transcription → Record** and choose **Start meeting**. Tala opens a focused notebook and captures your microphone and system audio in the background. Write in **Your notes** and choose **Save notes**. The transcript is collapsed; open it when you need to check a detail. Unsaved drafts remain available when you switch sessions or reopen Tala.
 
 Stop recording, then choose **Enhance notes**. Tala preserves your original notes and adds transcript-backed details around what you wrote. **Enhanced notes** opens in the same main notebook, where you can review and edit the result. Switch back to **Your notes** at any time. With no written notes, Tala can create concise meeting notes from the transcript.
 
@@ -132,7 +132,7 @@ The **Model** picker beside recording and in import review applies to that trans
 
 ### Import only the part you need
 
-Drop a file, or paste a link and choose **Fetch details**. For a link, edit **Transcript name** before queueing. Set **Start** and **End** using seconds (`90`), `MM:SS` (`1:30`), or `HH:MM:SS` (`1:02:30`). Milliseconds such as `1:30.250` also work. Blank fields use the beginning/end of the source.
+Open **Import** to choose a file or paste a link and select **Fetch details**. You can also drop a file onto Tala. For a link, edit **Transcript name** before queueing. Set **Start** and **End** using seconds (`90`), `MM:SS` (`1:30`), or `HH:MM:SS` (`1:02:30`). Milliseconds such as `1:30.250` also work. Blank fields use the beginning/end of the source.
 
 Only the selected audio is transcribed. Subtitle timestamps retain the source timeline. URL imports download the complete source before processing the selection.
 
@@ -140,7 +140,7 @@ For files or links with long pauses, enable **Settings → Recognition → Skip 
 
 ### Use a link that needs sign-in
 
-Expand **URL sign-in helper**, select your browser/profile, and **Open site to sign in**. Save the selection and fetch details again. **Zen** supports profile discovery. **Dia** and unlisted browsers use a Netscape `cookies.txt` export. **Copy URL** lets you open the link in any browser.
+Open **Settings → Media imports → URL sign-in helper**. Tala opens the helper when it detects a sign-in error while fetching a link or viewing the queue. Choose the browser and profile where you can play the media, save the selection, and return to the import to retry. **Zen** supports profile discovery. **Dia** and unlisted browsers use a Netscape `cookies.txt` export. **Copy URL** lets you open the link in any browser.
 
 Access depends on the website and yt-dlp support. Use the browser sign-in helper for links your browser account can access.
 

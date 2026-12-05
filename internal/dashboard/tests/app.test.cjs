@@ -7,13 +7,13 @@ const markdown = readFileSync(join(__dirname, "../assets/markdown-it.umd.min.js"
 
 // Exercise the production event handlers without a browser-specific File.path.
 // Native pasteboard resolution is mocked at the bridge boundary.
-function harness({ deferActions = [], snapshot: overrides = {}, results = {}, preferences = {}, confirm = () => true, alert = () => {} } = {}) {
+function harness({ deferActions = [], snapshot: overrides = {}, results = {}, preferences = {}, confirm = () => true, alert = () => {}, simulateDialog = false } = {}) {
   const nodes = new Map(), listeners = new Map(), requests = [];
   function element(selector) {
     if (!nodes.has(selector)) nodes.set(selector, {
       innerHTML: "", textContent: "", hidden: false, value: "",
       style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-      setAttribute() {}, focus() {}, scrollIntoView() {}, querySelectorAll() { return []; },
+      setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {}, querySelectorAll() { return []; },
     });
     return nodes.get(selector);
   }
@@ -24,6 +24,16 @@ function harness({ deferActions = [], snapshot: overrides = {}, results = {}, pr
   const window = { talaPreferences: preferences, addEventListener() {}, getSelection() { return ""; }, confirm, alert };
   const document = { querySelector: element, querySelectorAll() { return []; },
     body: element("body"), documentElement: element("html"), addEventListener(name, callback) { listeners.set(name, callback); } };
+  if (simulateDialog) {
+    const dialog = element("#walkthrough");
+    dialog.open = false;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    for (const selector of ["#walkthrough-step-title", "#walkthrough-skip", "#walkthrough-next", "#content"]) {
+      const node = element(selector);
+      node.focus = () => { document.activeElement = node; };
+    }
+  }
   window.webkit = { messageHandlers: { tala: { postMessage(request) {
     requests.push(request);
     if (deferActions.includes(request.action)) return;
@@ -40,6 +50,64 @@ function harness({ deferActions = [], snapshot: overrides = {}, results = {}, pr
   return { context, window, listeners, requests, element };
 }
 const flush = () => new Promise(setImmediate);
+
+test("the first-run walkthrough teaches three steps and saves completion", async () => {
+  const preferences = {};
+  const h = harness({ preferences, simulateDialog: true });
+  await flush();
+  const dialog = h.element("#walkthrough");
+  const heading = h.element("#walkthrough-step-title");
+  const next = h.element("#walkthrough-next");
+  const back = h.element("#walkthrough-back");
+  assert.equal(dialog.open, true);
+  assert.equal(back.hidden, true);
+  assert.match(heading.textContent, /meeting notes/);
+  assert.equal(vm.runInContext('document.activeElement === document.querySelector("#walkthrough-step-title")', h.context), true);
+  dialog.onkeydown({ key: "Tab", preventDefault() {} });
+  assert.equal(vm.runInContext('document.activeElement === document.querySelector("#walkthrough-skip")', h.context), true);
+  dialog.onkeydown({ key: "Tab", shiftKey: true, preventDefault() {} });
+  assert.equal(vm.runInContext('document.activeElement === document.querySelector("#walkthrough-next")', h.context), true);
+
+  next.onclick();
+  assert.match(heading.textContent, /Import/);
+  assert.equal(back.hidden, false);
+  back.onclick();
+  assert.equal(h.element("#walkthrough-progress").textContent, "Step 1 of 3");
+  next.onclick();
+  next.onclick();
+  assert.equal(next.textContent, "Get started");
+  next.onclick();
+  assert.equal(dialog.open, false);
+  assert.equal(preferences.walkthrough, "completed");
+  assert.equal(h.requests.findLast(({ action }) => action === "preference").data.value, "completed");
+  assert.equal(vm.runInContext('document.activeElement === document.querySelector("#content")', h.context), true);
+});
+
+test("skipping or pressing Escape keeps the walkthrough closed on the next launch", async () => {
+  for (const useEscape of [false, true]) {
+    const preferences = {};
+    const h = harness({ preferences, simulateDialog: true });
+    await flush();
+    const dialog = h.element("#walkthrough");
+    if (useEscape) dialog.oncancel({ preventDefault() {} });
+    else h.element("#walkthrough-skip").onclick();
+    assert.equal(dialog.open, false);
+    assert.equal(preferences.walkthrough, "skipped");
+    const reopened = harness({ preferences, simulateDialog: true });
+    await flush();
+    assert.equal(reopened.element("#walkthrough").open, false);
+  }
+});
+
+test("the walkthrough leaves existing dashboard preferences, settings, and sessions uninterrupted", async () => {
+  const withPreference = harness({ preferences: { appearance: "dark" }, simulateDialog: true });
+  const withSettings = harness({ snapshot: { hasSavedSettings: true }, simulateDialog: true });
+  const withSession = harness({ snapshot: { sessions: [{ id: "recording", title: "Prior recording" }] }, simulateDialog: true });
+  await flush();
+  assert.equal(withPreference.element("#walkthrough").open, false);
+  assert.equal(withSettings.element("#walkthrough").open, false);
+  assert.equal(withSession.element("#walkthrough").open, false);
+});
 
 test("live review downloads an available model and saves an opt-in preference", async () => {
   const model = { id: "qwen3.5-4b", name: "Qwen3.5 4B Q4", bytes: 2783446368, description: "Uses transcript text to suggest wording and punctuation." };
@@ -72,7 +140,7 @@ test("live review downloads an available model and saves an opt-in preference", 
   const save = h.requests.findLast((request) => request.action === "liveReview");
   assert.equal(save.data.enabled, true);
   assert.equal(save.data.modelId, model.id);
-  assert.match(h.element("#content").innerHTML, /id="live-review-enabled"[^>]*checked/);
+  assert.equal(h.element("#live-review-enabled").checked, true);
 });
 
 test("review suggestions remain separate from the transcript until accepted", async () => {
@@ -94,15 +162,109 @@ test("review suggestions remain separate from the transcript until accepted", as
 test("the quiet import toggle is shown only in settings and saved there", async () => {
   const h = harness();
   await flush();
-  assert.doesNotMatch(h.element("#content").innerHTML, /Skip nearly silent import windows/);
+  assert.doesNotMatch(h.element("#content").innerHTML, /id="skip-quiet-imports"/);
   vm.runInContext('navigate("settings")', h.context);
   assert.match(h.element("#content").innerHTML, /id="skip-quiet-imports"[^>]*>/);
   assert.doesNotMatch(h.element("#content").innerHTML, /id="skip-quiet-imports"[^>]*checked/);
   h.element("#skip-quiet-imports").checked = true;
   await h.element("#save-settings").onclick();
-  const save = h.requests.findLast((request) => request.action === "settings");
+  const save = h.requests.findLast((request) => request.action === "recognitionSettings");
   assert.equal(save.data.skipQuietImports, true);
-  assert.match(h.element("#content").innerHTML, /id="skip-quiet-imports"[^>]*checked/);
+  assert.equal(h.element("#skip-quiet-imports").checked, true);
+});
+
+test("switching settings sections keeps drafts and each save sends only its own fields", async () => {
+  const h = harness();
+  await flush();
+  vm.runInContext('navigate("settings")', h.context);
+  const markup = h.element("#content").innerHTML;
+  assert.match(markup, /data-settings-section="transcription"[^>]*aria-current="true"/);
+
+  h.element("#context-prompt").value = "Draft vocabulary";
+  vm.runInContext('selectSettingsSection("models")', h.context);
+  assert.equal(h.element("#settings-transcription").hidden, true);
+  assert.equal(h.element("#settings-models").hidden, false);
+  h.element("#model-path").value = " /path/to/model.bin ";
+  await h.element("#verify-model").onclick();
+  const modelSave = h.requests.findLast(({ action }) => action === "modelFileSettings");
+  assert.deepEqual({ ...modelSave.data }, { modelPath: "/path/to/model.bin", modelDir: "" });
+
+  vm.runInContext('selectSettingsSection("transcription")', h.context);
+  assert.equal(h.element("#settings-transcription").hidden, false);
+  assert.equal(h.element("#settings-models").hidden, true);
+  await h.element("#save-settings").onclick();
+  const recognitionSave = h.requests.findLast(({ action }) => action === "recognitionSettings");
+  assert.equal(recognitionSave.data.prompt, "Draft vocabulary");
+  assert.equal(Object.hasOwn(recognitionSave.data, "modelPath"), false);
+  assert.equal(h.element("#content").innerHTML, markup);
+});
+
+test("home previews recent sessions and active jobs with the full lists still reachable", async () => {
+  const sessions = Array.from({ length: 8 }, (_, index) => ({
+    id: `session-${index}`, title: `Session ${index}`, type: "live", created: "2026-12-01",
+  }));
+  const h = harness({ snapshot: { sessions } });
+  await flush();
+  assert.equal(h.element("#home-queue-preview").hidden, true);
+  assert.equal(h.element('[data-nav="queue"]').hidden, true);
+  const home = h.element("#content").innerHTML;
+  assert.ok(home.indexOf('id="home-queue-preview"') > home.indexOf('id="home-sessions"'));
+  assert.match(h.element("#home-sessions").innerHTML, /data-open="session-5"/);
+  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="session-6"/);
+
+  const jobs = Array.from({ length: 4 }, (_, index) => ({
+    id: `job-${index}`, title: `Import ${index}`, state: "waiting",
+  }));
+  h.window.receive({ type: "jobs", data: [{ id: "completed", state: "completed" }, ...jobs] });
+  assert.equal(h.element("#home-queue-preview").hidden, false);
+  assert.equal(h.element('[data-nav="queue"]').hidden, false);
+  assert.match(h.element("#home-queue").innerHTML, /data-queue-job="job-2"/);
+  assert.doesNotMatch(h.element("#home-queue").innerHTML, /data-queue-job="(job-3|completed)"/);
+  h.element("#view-queue").onclick();
+  assert.match(h.element("#content").innerHTML, /Import 3/);
+
+  vm.runInContext('navigate("new")', h.context);
+  h.window.receive({ type: "jobs", data: [] });
+  assert.equal(h.element("#home-queue-preview").hidden, true);
+  assert.equal(h.element('[data-nav="queue"]').hidden, true);
+  h.element("#view-history").onclick();
+  assert.match(h.element("#history-results").innerHTML, /Session 7/);
+});
+
+test("home opens one workflow at a time and keeps the import draft", async () => {
+  const h = harness();
+  await flush();
+  const recording = h.element("#home-recording");
+  const importing = h.element("#home-import");
+  assert.equal(recording.hidden, true);
+  assert.equal(importing.hidden, true);
+
+  h.element("#show-import").onclick();
+  assert.equal(importing.hidden, false);
+  typeURL(h, "https://example.org/lecture");
+  h.element("#show-recording").onclick();
+  assert.equal(importing.hidden, true);
+  assert.equal(recording.hidden, false);
+  assert.equal(h.requests.some(({ action }) => action === "start" || action === "startMeeting"), false);
+
+  h.element("#show-import").onclick();
+  assert.equal(recording.hidden, true);
+  assert.equal(importing.hidden, false);
+  assert.equal(h.element("#media-url").value, "https://example.org/lecture");
+  h.element("#show-import").onclick();
+  assert.equal(importing.hidden, true);
+
+  h.window.receive({ type: "chooseRecordingModel" });
+  assert.equal(recording.hidden, false);
+  assert.equal(importing.hidden, true);
+});
+
+test("missing snapshot lists leave the fresh dashboard and queue usable", async () => {
+  const h = harness({ snapshot: { sessions: null, jobs: null } });
+  await flush();
+  assert.match(h.element("#home-sessions").innerHTML, /No sessions yet/);
+  assert.equal(h.element('[data-nav="queue"]').hidden, true);
+  assert.equal(h.element("#home-queue-preview").hidden, true);
 });
 
 test("the tensor indicator updates without rebuilding open settings", async () => {
@@ -140,6 +302,7 @@ test("file drags are accepted and resolve paths through the native bridge", asyn
   await flush();
   assert.ok(h.requests.some(r => r.action === "probe" && r.data === "/recordings/lecture.mp3"));
   assert.equal(vm.runInContext("view", h.context), "new");
+  assert.equal(h.element("#home-import").hidden, false);
   assert.match(h.element("#files").innerHTML, /lecture.mp3/);
   assert.match(h.element("#files").innerHTML, /00:11/);
 });
@@ -404,6 +567,7 @@ test("sign-in saves only browser choices and invalidates stale metadata", async 
   typeURL(h, "https://example.org/private");
   const lookup = h.element("#fetch-url").onclick();
   const request = h.requests.at(-1);
+  vm.runInContext('navigate("settings", "media")', h.context);
   h.element("#cookie-browser").value = "chrome";
   h.element("#cookie-profile").value = "Profile 1";
   await h.element("#save-url-auth").onclick();
@@ -419,17 +583,82 @@ test("sign-in saves only browser choices and invalidates stale metadata", async 
   assert.equal(h.element("#cookie-profile").value, "");
 });
 
-test("sign-in failures expose the helper and preserve the link", async () => {
+test("sign-in failures open the helper in Media imports and preserve the link", async () => {
   const h = harness({ deferActions: ["metadata"] });
+  await flush();
+  assert.doesNotMatch(h.element("#content").innerHTML, /id="url-sign-in"/);
+  typeURL(h, "https://example.org/private");
+  let prevented = false;
+  h.element("#media-url").onkeydown({ key: "Enter", preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  const request = h.requests.at(-1);
+  h.window.receive({ type: "reply", data: { id: request.id, error: "Sign in to confirm your age", errorCode: "urlSignInRequired" } });
+  await flush();
+  assert.equal(vm.runInContext("view", h.context), "settings");
+  assert.equal(vm.runInContext("settingsSection", h.context), "media");
+  assert.match(h.element("#content").innerHTML, /<details id="url-sign-in"[^>]+ open>/);
+  assert.match(h.element("#content").innerHTML, /Sign in to confirm your age/);
+  assert.match(h.element("#content").innerHTML, /id="sign-in-url" readonly value="https:\/\/example\.org\/private"/);
+  h.element("#url-sign-in-return").onclick();
+  assert.equal(vm.runInContext("view", h.context), "new");
+  assert.equal(h.element("#home-import").hidden, false);
+  assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/private");
+  assert.match(h.element("#content").innerHTML, /value="https:\/\/example\.org\/private"/);
+});
+
+test("late sign-in errors can be recovered after leaving the import view", async () => {
+  const h = harness({ deferActions: ["metadata"], results: {
+    get: { id: "saved", title: "Lecture", type: "live", created: "2026-12-01", source: "Microphone" },
+  } });
   await flush();
   typeURL(h, "https://example.org/private");
   const lookup = h.element("#fetch-url").onclick();
   const request = h.requests.at(-1);
-  h.window.receive({ type: "reply", data: { id: request.id, error: "Sign in to confirm your age" } });
+  vm.runInContext('navigate("history")', h.context);
+  h.window.receive({ type: "reply", data: { id: request.id, error: "Authentication failed", errorCode: "urlSignInRequired" } });
   await lookup;
-  assert.equal(h.element("#url-sign-in").open, true);
+  assert.equal(vm.runInContext("view", h.context), "history");
+  assert.equal(h.element("#error-sign-in").hidden, false);
+  h.element("#error-sign-in").onclick();
+  assert.match(h.element("#content").innerHTML, /<details id="url-sign-in"[^>]+ open>/);
+  assert.equal(h.element("#error").hidden, true);
+
+  await vm.runInContext('openSession("saved")', h.context);
+  assert.equal(vm.runInContext("view", h.context), "session");
+  vm.runInContext('navigate("settings", "media")', h.context);
+  assert.doesNotMatch(h.element("#content").innerHTML, /Authentication failed|id="url-sign-in-return"/);
+});
+
+test("ordinary link errors stay in the import form", async () => {
+  const h = harness({ deferActions: ["metadata"] });
+  await flush();
+  typeURL(h, "https://example.org/login");
+  const lookup = h.element("#fetch-url").onclick();
+  const request = h.requests.at(-1);
+  h.window.receive({ type: "reply", data: { id: request.id, error: "Network error for https://example.org/login" } });
+  await lookup;
+  assert.equal(vm.runInContext("view", h.context), "new");
   assert.equal(h.element("#url-error").hidden, false);
-  assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/private");
+  assert.match(h.element("#url-error").textContent, /Network error/);
+});
+
+test("URL queue sign-in recovery uses the failed job URL without replacing the import draft", async () => {
+  const old = { id: "old", state: "failed", kind: "url", source: "https://example.org/old", urlSignInRequired: true };
+  const downloading = { id: "current", state: "downloading", kind: "url", source: "https://example.org/watch" };
+  const h = harness({ snapshot: { jobs: [old, downloading] } });
+  await flush();
+  assert.equal(vm.runInContext("view", h.context), "new");
+  typeURL(h, "https://example.org/draft");
+  vm.runInContext('navigate("queue")', h.context);
+  assert.match(h.element("#content").innerHTML, /data-repair-sign-in="old"/);
+  h.window.receive({ type: "jobs", data: [old, { ...downloading, state: "failed", urlSignInRequired: true, error: "Could not read cookies" }] });
+  assert.equal(vm.runInContext("view", h.context), "settings");
+  assert.match(h.element("#content").innerHTML, /id="sign-in-url" readonly value="https:\/\/example\.org\/watch"/);
+  assert.match(h.element("#content").innerHTML, /Back to queue/);
+  h.element("#url-sign-in-return").onclick();
+  assert.equal(vm.runInContext("view", h.context), "queue");
+  assert.match(h.element("#content").innerHTML, /data-repair-sign-in="current"/);
+  assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/draft");
 });
 
 test("timestamp parsing rejects malformed, negative, and nonfinite times", async () => {
@@ -446,7 +675,8 @@ test("Zen is saved by name and launches its own browser with a copyable URL", as
   const h = harness();
   await flush();
   typeURL(h, "https://example.org/private?item=1");
-  assert.equal(h.element("#sign-in-url").value, "https://example.org/private?item=1");
+  vm.runInContext('navigate("settings", "media")', h.context);
+  assert.match(h.element("#content").innerHTML, /id="sign-in-url" readonly value="https:\/\/example\.org\/private\?item=1"/);
   h.element("#cookie-browser").value = "zen";
   h.element("#cookie-browser").onchange();
   h.element("#cookie-profile").value = "/profiles/zen/default";
@@ -461,6 +691,7 @@ test("Zen is saved by name and launches its own browser with a copyable URL", as
 test("Dia and other browsers use chosen cookie exports and clear them when disabled", async () => {
   const h = harness();
   await flush();
+  vm.runInContext('navigate("settings", "media")', h.context);
   h.element("#cookie-browser").value = "dia";
   h.element("#cookie-browser").onchange();
   assert.equal(h.element("#cookie-file-field").hidden, false);
@@ -595,13 +826,15 @@ test("settings default to Taglish and mark Everyday & live as the default model"
   const model = { id: "large-v3-turbo-q5", use: "Everyday & live", name: "Whisper Large v3 Turbo Q5", bytes: 574041195 };
   const h = harness({ snapshot: { model: { id: model.id, state: "missing" }, settings: {}, defaultModelId: model.id, modelCatalog: [model] } });
   await flush();
-  assert.match(h.element("#home-recording").innerHTML, /Download Whisper Large v3 Turbo Q5 \(547\.4 MiB\)/);
+  h.element("#show-import").onclick();
+  assert.equal(h.element("#home-model-notice").hidden, false);
+  assert.match(h.element("#home-model-notice").innerHTML, /Download Whisper Large v3 Turbo Q5 \(547\.4 MiB\)/);
   vm.runInContext('navigate("settings")', h.context);
   assert.match(h.element("#content").innerHTML, /<option value="taglish">Taglish \(English and Tagalog\)<\/option>/);
   assert.equal(h.element("#language").value, "taglish");
   assert.match(h.element("#model-library").innerHTML, /<strong>Everyday &amp; live<\/strong><span class="model-tag">Default<\/span>/);
   await h.element("#save-settings").onclick();
-  assert.equal(h.requests.findLast((r) => r.action === "settings").data.language, "taglish");
+  assert.equal(h.requests.findLast((r) => r.action === "recognitionSettings").data.language, "taglish");
 });
 
 

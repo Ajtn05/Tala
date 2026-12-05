@@ -6,7 +6,7 @@ The meeting workflow centers the user's written notes. Write in the notebook and
 
 ## Use the workspace
 
-1. On macOS, select a transcription model and choose **Start meeting**. This captures microphone and system audio together.
+1. On macOS, open **Record**, select a transcription model, and choose **Start meeting**. This captures microphone and system audio together.
 2. Write in **Your notes** while transcription runs in the background. **Save notes** commits them to the session. Unsaved drafts remain local across navigation and restarts.
 3. Stop recording and choose **Enhance notes**. Download Qwen from the workspace if needed, or select a hosted provider in **Settings → Meeting notes**. Open **Enhanced notes · live** to watch complete notes appear as the model works. You can keep writing in **Your notes** while the preview updates.
 4. When enhancement finishes, review, edit, copy, or export the saved version. Canceling or an error clears the live preview and leaves the previous saved notes available. Choose **Show transcript** in the bar at the bottom of the session to review, correct, or export the transcript.

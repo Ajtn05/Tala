@@ -39,6 +39,7 @@ type Job struct {
 	Processed   float64                `json:"processed"`
 	Elapsed     float64                `json:"elapsed"`
 	Error       string                 `json:"error,omitempty"`
+	NeedsSignIn bool                   `json:"urlSignInRequired,omitempty"`
 	SessionID   string                 `json:"sessionId,omitempty"`
 	ModelID     string                 `json:"modelId,omitempty"`
 	Retain      bool                   `json:"retain"`
@@ -214,11 +215,13 @@ func (c *Controller) Snapshot() any {
 	if e != nil {
 		c.Emit("error", e.Error())
 	}
+	_, settingsErr := os.Stat(c.Models.ConfigPath())
 	snapshot := map[string]any{
 		"live": live, "model": model, "modelCatalog": models.Catalog(), "modelInventory": modelState, "jobs": jobs, "sessions": items,
 		"defaultModelId": models.DefaultID,
 		"settings":       c.Models.Settings(), "dependencies": media.Dependencies(), "output": c.Store.Dir,
 		"tensorAcceleration":    tensorAcceleration,
+		"hasSavedSettings":      settingsErr == nil,
 		"meetingSummary":        meetingSummary,
 		"meetingProviders":      meetingProviders,
 		"meetingPromptDefaults": meetingPromptDefaults,
@@ -644,6 +647,7 @@ func (c *Controller) Retry(id string) error {
 			}
 			j.State = "waiting"
 			j.Error = ""
+			j.NeedsSignIn = false
 			j.Progress = 0
 			j.Processed = 0
 			j.Elapsed = 0
@@ -729,6 +733,7 @@ func (c *Controller) worker() {
 					} else {
 						j.State = "failed"
 						j.Error = err.Error()
+						j.NeedsSignIn = media.RequiresURLSignIn(err)
 					}
 				} else {
 					j.State = "completed"

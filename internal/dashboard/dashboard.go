@@ -157,6 +157,9 @@ func (h *Host) handle(raw string) {
 	reply := map[string]any{"id": r.ID, "result": data}
 	if err != nil {
 		reply["error"] = err.Error()
+		if media.RequiresURLSignIn(err) {
+			reply["errorCode"] = "urlSignInRequired"
+		}
 	}
 	h.Send(app.Event{Type: "reply", Data: reply})
 }
@@ -412,12 +415,21 @@ func (h *Host) dispatch(r request) (any, error) {
 		defer C.free(unsafe.Pointer(p))
 		C.dashboardCopyURL(p)
 		return nil, nil
-	case "settings":
+	case "settings", "recognitionSettings", "modelFileSettings":
 		var s models.Settings
 		if e := decode(r.Data, &s); e != nil {
 			return nil, e
 		}
-		if err := c.Configure(s); err != nil {
+		var err error
+		switch r.Action {
+		case "recognitionSettings":
+			err = c.ConfigureRecognition(s.Language, s.Prompt, s.SkipQuietImports)
+		case "modelFileSettings":
+			err = c.ConfigureModelFiles(s.ModelPath, s.ModelDir)
+		default:
+			err = c.Configure(s)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return c.Models.Settings(), nil

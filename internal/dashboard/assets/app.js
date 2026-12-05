@@ -58,6 +58,7 @@ const state = {
   meetingProviders: {},
 };
 let view = "new",
+  homeAction = "",
   selected = null,
   sessionReturnView = "history",
   seq = 0,
@@ -70,13 +71,15 @@ let view = "new",
   urlRange = { start: "", end: "" },
   authDraft = null,
   authOpen = false,
+  authRecovery = null,
   savingAuth = false,
   enqueuingFiles = false,
   enqueuingURL = false,
   retainMedia = false,
-  startingRecording = false,
+  startingCapture = "",
   modelChoices = { recording: "", files: "", url: "" },
   savingModelPreference = false,
+  savingLiveReview = false,
   savingMeetingProvider = false,
   savingMeetingPrompts = false,
   meetingPromptDraft = null,
@@ -121,12 +124,12 @@ function persistMeetingDrafts() {
   storage.setItem("meetingDrafts", JSON.stringify(Object.fromEntries(meetingDrafts)));
 }
 const colorSchemes = [
-  ["slate", "Slate", "The original blue", "#4779df", "#c4d6fb", "#263447"],
-  ["graphite", "Graphite", "Quiet and neutral", "#596478", "#c9cdd5", "#2c3038"],
-  ["evergreen", "Evergreen", "A little more grounded", "#23745a", "#bce0cc", "#233c33"],
-  ["iris", "Iris", "Room for imagination", "#7956c5", "#d9c6f4", "#39304c"],
-  ["tangerine", "Tangerine", "A brighter workspace", "#b34f22", "#f4d3b5", "#4b3227"],
-  ["lagoon", "Lagoon", "Fresh and focused", "#08778d", "#b8e2e8", "#203e46"],
+  ["slate", "Slate", "#4779df", "#c4d6fb", "#263447"],
+  ["graphite", "Graphite", "#596478", "#c9cdd5", "#2c3038"],
+  ["evergreen", "Evergreen", "#23745a", "#bce0cc", "#233c33"],
+  ["iris", "Iris", "#7956c5", "#d9c6f4", "#39304c"],
+  ["tangerine", "Tangerine", "#b34f22", "#f4d3b5", "#4b3227"],
+  ["lagoon", "Lagoon", "#08778d", "#b8e2e8", "#203e46"],
 ];
 const systemAppearance = window.matchMedia?.("(prefers-color-scheme: dark)");
 function applyAppearance() {
@@ -195,7 +198,10 @@ function rpc(action, data) {
     });
   });
 }
-function error(e) {
+function error(e, openSignIn) {
+  const signIn = $("#error-sign-in");
+  signIn.hidden = !openSignIn;
+  signIn.onclick = openSignIn || null;
   $("#error span").textContent = e.message || String(e);
   $("#error").hidden = false;
 }
@@ -223,7 +229,7 @@ window.receive = function (event) {
     const p = pending.get(d.id);
     if (p) {
       pending.delete(d.id);
-      d.error ? p.reject(Error(d.error)) : p.resolve(d.result);
+      d.error ? p.reject(Object.assign(Error(d.error), { code: d.errorCode })) : p.resolve(d.result);
     }
     return;
   }
@@ -246,8 +252,8 @@ window.receive = function (event) {
     return;
   }
   if (event.type === "chooseRecordingModel") {
-    navigate("new");
-    ($("#recording-model") || $("#open-model"))?.focus();
+    navigate("new", "recording");
+    ($("#recording-model") || $("#open-model") || $("#audio-source")).focus();
     return;
   }
   if (event.type === "tensorAcceleration") {
@@ -278,10 +284,16 @@ window.receive = function (event) {
     return;
   }
   if (event.type === "jobs") {
+    const previous = state.jobs;
     state.jobs = d || [];
     syncNavigation();
-    if (view === "queue") renderQueue();
-    if (view === "new") renderHomeQueue();
+    const recoveryJob = (view === "queue" || (view === "new" && enqueuingURL)) && state.jobs.find((job) =>
+      (view === "queue" || urlMeta?.url === job.source) && jobNeedsURLSignIn(job) &&
+      previous.some((earlier) => earlier.id === job.id && !terminal.has(earlier.state)),
+    );
+    if (recoveryJob) openURLSignIn(recoveryJob.source, recoveryJob.error, recoveryJob.id);
+    else if (view === "queue") renderQueue();
+    else if (view === "new") renderHomeQueue();
     syncMeetingWorkspace();
     return;
   }
@@ -403,6 +415,8 @@ function latestMeetingSummary(summary) {
 function applySnapshot(s) {
   if (!s) return;
   Object.assign(state, s, { meetingSummary: latestMeetingSummary(s.meetingSummary) });
+  state.sessions ??= [];
+  state.jobs ??= [];
   syncNavigation();
   if (!selected && view === "new") {
     const last = storage.getItem("selectedSession");
@@ -443,17 +457,21 @@ function syncNavigation() {
     b.setAttribute("aria-current", active ? "page" : "false");
   });
   $("#active-recording").hidden = !state.live.active;
+  $('[data-nav="queue"]').hidden = !state.jobs.length && view !== "queue";
   $("#queue-count").textContent =
     state.jobs.filter((j) => !terminal.has(j.state)).length || "";
 }
-function navigate(next) {
+function navigate(next, section) {
   sessionGeneration++;
   view = next === "import" || next === "live" ? "new" : next;
   selected = null;
+  if (view === "settings" && section) settingsSection = section;
+  if (view === "new" && section) homeAction = section;
   syncNavigation();
   render();
   content.scrollTop = 0;
-  content.focus({ preventScroll: true });
+  if (view === "settings" && section) focusSettingsSection();
+  else content.focus({ preventScroll: true });
 }
 function render() {
   (
@@ -467,6 +485,10 @@ function render() {
   )();
 }
 function page(html, extraClass = "") {
+  if (view !== "settings" && authRecovery) {
+    authRecovery = null;
+    authOpen = false;
+  }
   $("#session-tools").hidden = true;
   $("#session-tools").innerHTML = "";
   content.innerHTML = `<div class="page ${view === "new" ? "home-page" : view === "session" ? "session-page" : ""} ${extraClass}">${html}</div>`;
@@ -484,43 +506,61 @@ function bindRows() {
     .querySelectorAll("[data-open]")
     .forEach((b) => (b.onclick = () => openSession(b.dataset.open)));
 }
+function selectHomeAction(action) {
+  homeAction = action;
+  for (const id of ["recording", "import"]) {
+    const expanded = id === action;
+    $(`#show-${id}`).setAttribute("aria-expanded", String(expanded));
+    $(`#home-${id}`).hidden = !expanded;
+  }
+  $("#home-model-notice").hidden = !action;
+}
 function renderNew() {
   page(`
     <h1 class="visually-hidden">New transcription</h1>
-    <div id="home-recording"></div>
-    <div class="or-divider"><span>or bring your own media</span></div>
-    <section class="import-panel" aria-label="Import audio or video">
-      <button class="dropzone" id="choose-files">
-        <span class="upload-symbol">${icon("import")}</span>
-        <strong>Drop audio or video here</strong>
-        <span class="browse-label">or choose files</span>
-        <small>MP3, WAV, M4A, AAC, FLAC, OGG · MP4, MOV, MKV, WEBM, AVI</small>
+    <div class="home-choices" role="group" aria-label="New transcription options">
+      <button id="show-recording" class="home-choice" type="button" aria-controls="home-recording" aria-expanded="false" aria-labelledby="record-choice-title" aria-describedby="record-choice-description">
+        <span class="home-choice-icon">${icon("record")}</span>
+        <span class="home-choice-copy"><strong id="record-choice-title">Record</strong><small id="record-choice-description">Live transcription or meeting notes</small></span>
       </button>
-      <div id="files"></div><div id="file-actions"></div>
-      <div class="link-import">
-        <label for="media-url" class="visually-hidden">YouTube or direct media link</label>
+      <button id="show-import" class="home-choice" type="button" aria-controls="home-import" aria-expanded="false" aria-labelledby="import-choice-title" aria-describedby="import-choice-description">
+        <span class="home-choice-icon">${icon("import")}</span>
+        <span class="home-choice-copy"><strong id="import-choice-title">Import</strong><small id="import-choice-description">Audio and video files or links</small></span>
+      </button>
+    </div>
+    <div id="home-model-notice" hidden></div>
+    <div id="home-recording" hidden></div>
+    <section id="home-import" class="import-panel" aria-label="Import audio or video" hidden>
+      <div class="import-sources">
+        <button class="dropzone" id="choose-files" aria-label="Choose audio or video files">
+          ${icon("import")}<span><strong>Choose files</strong><small>or drop audio or video</small></span>
+        </button>
         <div class="url-row">
+          <label for="media-url" class="visually-hidden">YouTube or direct media link</label>
           <span class="link-symbol">${icon("link")}</span>
-          <input id="media-url" type="url" placeholder="Paste a YouTube or direct media link" autocomplete="off" aria-describedby="url-error" value="${escape(urlDraft)}">
+          <input id="media-url" type="url" placeholder="YouTube or media link" autocomplete="off" aria-describedby="url-error" value="${escape(urlDraft)}">
           <button id="fetch-url">Fetch details</button>
         </div>
-        <p id="url-error" class="field-error" role="alert" hidden></p>
-        ${signInHelper()}
-        <div id="url-details"></div>
       </div>
+      <p id="url-error" class="field-error" role="alert" hidden></p>
+      <div id="files"></div><div id="file-actions"></div>
+      <div id="url-details"></div>
       <p id="import-availability" class="import-availability" hidden></p>
     </section>
     <div class="workspace-overview">
-      <section class="queue-preview" aria-labelledby="queue-heading">
-        <div class="section-head"><h2 id="queue-heading">Processing queue</h2><button class="text-button" id="view-queue" aria-label="View full processing queue">View all</button></div>
-        <div id="home-queue"></div>
-      </section>
       <section class="sessions-preview" aria-labelledby="sessions-heading">
         <div class="section-head"><h2 id="sessions-heading">Recent sessions</h2><button class="text-button" id="view-history" aria-label="View all sessions">View all</button></div>
         <div id="home-sessions"></div>
       </section>
+      <section class="queue-preview" id="home-queue-preview" aria-labelledby="queue-heading" hidden>
+        <div class="section-head"><h2 id="queue-heading">Queue</h2><button class="text-button" id="view-queue" aria-label="View full processing queue">View queue</button></div>
+        <div id="home-queue"></div>
+      </section>
     </div>`);
   renderHomeRecording();
+  selectHomeAction(homeAction);
+  $("#show-recording").onclick = () => selectHomeAction(homeAction === "recording" ? "" : "recording");
+  $("#show-import").onclick = () => selectHomeAction(homeAction === "import" ? "" : "import");
   renderHomeQueue();
   renderHomeSessions();
   $("#view-queue").onclick = () => navigate("queue");
@@ -528,7 +568,10 @@ function renderNew() {
   $("#choose-files").onclick = () => action("pickFiles");
   $("#fetch-url").onclick = fetchURL;
   $("#media-url").onkeydown = (e) => {
-    if (e.key === "Enter") fetchURL();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      fetchURL();
+    }
   };
   $("#media-url").oninput = (e) => {
     urlDraft = e.target.value;
@@ -542,30 +585,33 @@ function renderNew() {
     $("#url-error").hidden = true;
     $("#media-url").setAttribute("aria-invalid", "false");
     syncURLButton();
-    if ($("#sign-in-url")) $("#sign-in-url").value = signInURL();
   };
   updateImportAvailability();
   refreshDependencies();
   renderFiles();
   renderURL();
-  bindSignInHelper();
 }
 function renderHomeRecording() {
   if (view !== "new") return;
   const live = state.live;
   const summaryBusy = state.meetingSummary.busy || generatingMeetingSummaries.size > 0;
-  $("#home-recording").innerHTML = `${modelNotice()}
-    <section class="record-bar" aria-label="Live transcription">
-      <div class="record-label"><span class="record-symbol ${live.active ? "is-recording" : ""}">${icon("record")}</span><h2>Live transcription</h2></div>
-      <span id="home-live-clock" class="record-clock" aria-label="Recording duration">${live.active ? clock((Date.now() - new Date(live.started)) / 1000) : "00:00"}</span>
-      <select id="audio-source" aria-label="Audio source" ${live.active || startingRecording ? "disabled" : ""}>
-        <option value="0">Microphone + system audio</option><option value="1">Microphone only</option><option value="2">System audio only</option>
-      </select>
-      ${!live.active ? modelPicker("recording", startingRecording) : ""}
-      ${live.active ? `<button id="home-stop-recording" class="danger" ${live.state === "stopping" ? "disabled" : ""}>${live.state === "stopping" ? "Finishing…" : "Stop recording"}</button>` : `<button id="start-recording" class="primary" ${canUseModel("recording") && !startingRecording && !summaryBusy ? "" : "disabled"}>${startingRecording ? "Starting…" : "Start recording"}</button>`}
-    </section>
-    ${!live.active ? `<section class="meeting-entry" aria-labelledby="meeting-entry-heading"><div><h2 id="meeting-entry-heading">Meeting notes</h2><p>Write notes while Tala captures the conversation in the background.</p></div><button id="start-meeting" ${canUseModel("recording") && !startingRecording && !summaryBusy ? "" : "disabled"}>${startingRecording ? "Starting…" : "Start meeting"}</button></section>` : ""}`;
-  bindModelPicker("recording", "#start-recording", () => !startingRecording && !state.live.active && !state.meetingSummary.busy && !generatingMeetingSummaries.size);
+  const startDisabled = !canUseModel("recording") || startingCapture || summaryBusy;
+  $("#home-model-notice").innerHTML = modelNotice();
+  $("#home-recording").innerHTML = `<section class="record-bar" aria-label="Recording options">
+      <div class="record-inputs">
+        ${live.active ? `<span class="record-status">${icon("record")}<span id="home-live-clock" class="record-clock" aria-label="Recording duration">${clock((Date.now() - new Date(live.started)) / 1000)}</span></span>` : ""}
+        <select id="audio-source" aria-label="Audio source" ${live.active || startingCapture ? "disabled" : ""}>
+          <option value="0">Microphone + system audio</option><option value="1">Microphone only</option><option value="2">System audio only</option>
+        </select>
+        ${!live.active ? modelPicker("recording", !!startingCapture) : ""}
+      </div>
+      <div class="record-actions">
+        ${live.active ? `<button id="home-stop-recording" class="danger" ${live.state === "stopping" ? "disabled" : ""}>${live.state === "stopping" ? "Finishing…" : "Stop recording"}</button>` : `
+          <button id="start-recording" class="primary" ${startDisabled ? "disabled" : ""}>${icon("record")}${startingCapture === "start" ? "Starting…" : "Start recording"}</button>
+          <button id="start-meeting" title="Take notes while Tala records and transcribes the meeting" ${startDisabled ? "disabled" : ""}>${icon("edit")}${startingCapture === "startMeeting" ? "Starting…" : "Start meeting"}</button>`}
+      </div>
+    </section>`;
+  bindModelPicker("recording", "#start-recording", () => !startingCapture && !state.live.active && !state.meetingSummary.busy && !generatingMeetingSummaries.size);
   $("#audio-source").value = live.mode;
   $("#audio-source").onchange = async (e) => {
     const control = e.target;
@@ -583,42 +629,29 @@ function renderHomeRecording() {
       renderHomeRecording();
     }
   };
-  if ($("#start-recording")) $("#start-recording").onclick = async () => {
-    if (startingRecording || !canUseModel("recording") || state.meetingSummary.busy || generatingMeetingSummaries.size) return;
+  const start = async (operation) => {
+    if (startingCapture || !canUseModel("recording") || state.live.active || state.meetingSummary.busy || generatingMeetingSummaries.size) return;
     const modelId = selectedModel("recording");
-    startingRecording = true;
+    startingCapture = operation;
     renderHomeRecording();
     try {
-      await rpc("start", modelId || null);
+      await rpc(operation, modelId || null);
       modelChoices.recording = "";
     } catch (e) {
       error(e);
     } finally {
-      startingRecording = false;
+      startingCapture = "";
       renderHomeRecording();
     }
   };
-  if ($("#start-meeting")) $("#start-meeting").onclick = async () => {
-    if (startingRecording || !canUseModel("recording") || state.live.active || state.meetingSummary.busy || generatingMeetingSummaries.size) return;
-    const modelId = selectedModel("recording");
-    startingRecording = true;
-    renderHomeRecording();
-    try {
-      await rpc("startMeeting", modelId || null);
-      modelChoices.recording = "";
-    } catch (e) {
-      error(e);
-    } finally {
-      startingRecording = false;
-      renderHomeRecording();
-    }
-  };
+  if ($("#start-recording")) $("#start-recording").onclick = () => start("start");
+  if ($("#start-meeting")) $("#start-meeting").onclick = () => start("startMeeting");
   if ($("#home-stop-recording")) $("#home-stop-recording").onclick = async (e) => {
     e.currentTarget.disabled = true;
     await action("stop");
     renderHomeRecording();
   };
-  if ($("#open-model")) $("#open-model").onclick = () => navigate("settings");
+  if ($("#open-model")) $("#open-model").onclick = () => navigate("settings", "models");
 }
 function formatBytes(bytes) {
   let n = Math.max(0, Number(bytes) || 0), i = 0;
@@ -637,27 +670,23 @@ function downloadProgressHTML(job) {
 }
 function renderHomeQueue() {
   if (view !== "new") return;
-  const container = $("#home-queue"), scrollTop = container.scrollTop || 0;
+  const container = $("#home-queue");
   const active = state.jobs.filter((j) => !terminal.has(j.state));
   const recent = active.length ? active : [...state.jobs].reverse();
-  container.innerHTML = recent.length
-    ? recent.map((j) => `<button class="queue-item" data-queue-job="${escape(j.id)}">
+  $("#home-queue-preview").hidden = recent.length === 0;
+  container.innerHTML = recent.slice(0, 3).map((j) => `<button class="queue-item" data-queue-job="${escape(j.id)}" title="${escape(j.title)}">
         <strong>${escape(j.title)}</strong>
         <span class="queue-item-meta"><span class="${j.state === "failed" ? "job-error" : ""}">${escape(jobStates[j.state] || j.state)}</span>${j.state === "transcribing" || j.state === "paused" || j.state === "completed" ? `<span>${Math.floor((j.progress || 0) * 100)}%</span>` : ""}</span>
         ${j.state === "downloading" ? downloadProgressHTML(j) : ""}
         ${j.state === "transcribing" || j.state === "paused" ? `<progress max="1" value="${j.progress || 0}" aria-label="${escape(j.title)} transcription progress"></progress>` : ""}
-      </button>`).join("")
-    : `<div class="queue-empty"><span class="queue-empty-icon">${icon("check")}</span><strong>Your queue is clear</strong><p>Files and links appear here while they’re transcribed.</p></div>`;
-  container.scrollTop = scrollTop;
+      </button>`).join("");
   container.querySelectorAll("[data-queue-job]").forEach((b) => {
     b.onclick = () => navigate("queue");
   });
 }
 function renderHomeSessions() {
   if (view !== "new") return;
-  const container = $("#home-sessions"), scrollTop = container.scrollTop || 0;
-  container.innerHTML = rows(state.sessions) || `<div class="sessions-empty">${icon("file")}<div><strong>Your transcripts, all together</strong><p>Start a recording or import media above.<br>Your saved sessions will appear here.</p></div></div>`;
-  container.scrollTop = scrollTop;
+  $("#home-sessions").innerHTML = rows(state.sessions.slice(0, 6)) || `<p class="sessions-empty">No sessions yet.</p>`;
   bindRows();
 }
 function modelStatus(id) {
@@ -755,7 +784,7 @@ function updateImportAvailability() {
     $("#import-availability").innerHTML = report.file || report.url
       ? `Some imports need media tools. <button class="text-button" id="import-settings">Set up in Settings</button>`
       : "Checking import availability…";
-    if ($("#import-settings")) $("#import-settings").onclick = () => navigate("settings");
+    if ($("#import-settings")) $("#import-settings").onclick = () => navigate("settings", "media");
   }
   if ($("#choose-files")) $("#choose-files").disabled = !report.file?.ready;
   syncURLButton();
@@ -795,6 +824,7 @@ async function setFiles(paths) {
   if (!Array.isArray(paths) || !paths.length) return;
   sessionGeneration++;
   view = "new";
+  homeAction = "import";
   selected = null;
   const additions = [...new Set(paths)]
     .filter((path) => !files.some((file) => file.path === path))
@@ -888,13 +918,12 @@ async function fetchURL() {
     if (view === "new") renderURL();
   } catch (e) {
     if (version === urlVersion) {
-      if (view === "new") {
+      if (e.code === "urlSignInRequired") {
+        if (view === "new") openURLSignIn(raw, e.message);
+        else error(e, () => openURLSignIn(raw, e.message));
+      } else if (view === "new") {
         $("#url-error").textContent = e.message;
         $("#url-error").hidden = false;
-        if (/sign.?in|login|cookies/i.test(e.message)) {
-          authOpen = true;
-          $("#url-sign-in").open = true;
-        }
       } else error(e);
     }
   } finally {
@@ -997,7 +1026,18 @@ function rangeLabel(range) {
   return `${stamp(range.start || 0)} – ${range.end ? stamp(range.end) : "end"}`;
 }
 function usesCookieFile(browser) { return browser === "dia" || browser === "other"; }
-function signInURL() { return urlDraft.trim() || "https://www.youtube.com/"; }
+function signInURL() { return authRecovery?.url || urlDraft.trim() || "https://www.youtube.com/"; }
+function jobNeedsURLSignIn(job) {
+  return job.kind === "url" && job.state === "failed" && job.source &&
+    (job.urlSignInRequired || job.error?.includes("\nUse the URL sign-in helper"));
+}
+function openURLSignIn(url, message, jobId) {
+  $("#error").hidden = true;
+  authRecovery = { url, message: message?.split("\nUse the URL sign-in helper")[0], jobId };
+  authOpen = true;
+  navigate("settings", "media");
+  $("#url-sign-in-error")?.focus();
+}
 function cookieModeHelp(browser) {
   if (browser === "zen") return "Zen uses its own profile. Leave the field blank for automatic selection, or open about:support in Zen and paste the Profile Folder path.";
   if (usesCookieFile(browser)) return "Sign in and export this site's cookies in Netscape cookies.txt format, then choose the file below. A URL alone does not share your signed-in session. Keep cookie files private: they grant account access.";
@@ -1016,7 +1056,8 @@ function signInHelper() {
   const browsers = [["", "Off — public links"], ["zen", "Zen"], ["dia", "Dia (cookies.txt)"], ["chrome", "Chrome"], ["firefox", "Firefox"], ["safari", "Safari"], ["edge", "Edge"], ["brave", "Brave"], ["chromium", "Chromium"], ["opera", "Opera"], ["vivaldi", "Vivaldi"], ["whale", "Whale"], ["other", "Other browser (cookies.txt)"]];
   return `<details id="url-sign-in" class="sign-in-helper" ${authOpen ? "open" : ""}>
     <summary>URL sign-in helper${state.settings.urlAuth?.browser ? ` · ${escape(state.settings.urlAuth.browser)}` : ""}</summary>
-    <p>Choose the browser where you can play the media. Open the site or copy its URL into your browser, sign in, then save below and fetch details again.</p>
+    ${authRecovery?.message ? `<p id="url-sign-in-error" class="field-error" role="alert" tabindex="-1">${escape(authRecovery.message)}</p>` : ""}
+    <p>Choose the browser where you can play the media. Sign in there, save your settings, and retry the ${authRecovery?.jobId ? "import from the queue" : "link"}.</p>
     <div class="auth-fields">
       <label class="field"><span>Signed-in browser</span><select id="cookie-browser">${browsers.map(([value, name]) => `<option value="${value}" ${a.browser === value || (!a.browser && !value) ? "selected" : ""}>${name}</option>`).join("")}</select></label>
       <label class="field" id="cookie-profile-field" ${usesCookieFile(a.browser) ? "hidden" : ""}><span>Browser profile (optional)</span><input id="cookie-profile" value="${escape(a.profile || "")}" placeholder="Automatic, or profile path" ${!a.browser || a.browser === "safari" ? "disabled" : ""}></label>
@@ -1024,13 +1065,28 @@ function signInHelper() {
     </div>
     <p id="cookie-mode-help" class="range-help">${cookieModeHelp(a.browser)}</p>
     <label class="field sign-in-url"><span>Sign-in URL — copy and paste into any browser</span><input id="sign-in-url" readonly value="${escape(signInURL())}"></label>
-    <div class="controls"><button id="open-sign-in" ${!a.browser ? "disabled" : ""}>Open site to sign in</button><button id="copy-sign-in-url">Copy URL</button><button id="save-url-auth" ${savingAuth ? "disabled" : ""}>${savingAuth ? "Saving…" : "Save sign-in settings"}</button></div>
+    <div class="controls"><button id="open-sign-in" ${!a.browser ? "disabled" : ""}>Open site to sign in</button><button id="copy-sign-in-url">Copy URL</button><button id="save-url-auth" ${savingAuth ? "disabled" : ""}>${savingAuth ? "Saving…" : "Save sign-in settings"}</button>${authRecovery ? `<button id="url-sign-in-return">${authRecovery.jobId ? "Back to queue" : "Back to import"}</button>` : ""}</div>
     <p class="range-help">Tala saves only the browser/profile selection or cookie-file path. Browser cookies are read locally. Imported cookie files are used through a private temporary copy and the original is preserved.</p>
     <p class="range-help">If cookies cannot be read, close the browser and retry, or use a fresh cookies.txt export. macOS may request Keychain or file access. Access still depends on the site and installed yt-dlp.</p>
   </details>`;
 }
 function bindSignInHelper() {
-  $("#url-sign-in").ontoggle = (e) => { authOpen = e.target.open; };
+  const helper = $("#url-sign-in");
+  helper.ontoggle = () => {
+    if (helper === $("#url-sign-in")) authOpen = helper.open;
+  };
+  if (authRecovery) {
+    $("#url-sign-in-return").onclick = () => {
+      const jobId = authRecovery.jobId;
+      if (jobId) {
+        navigate("queue");
+        [...content.querySelectorAll("[data-retry]")].find((button) => button.dataset.retry === jobId)?.focus();
+      } else {
+        navigate("new", "import");
+        $("#media-url").focus();
+      }
+    };
+  }
   const capture = () => {
     const browser = $("#cookie-browser").value;
     authDraft = { browser, profile: $("#cookie-profile").value.trim() };
@@ -1070,7 +1126,7 @@ function bindSignInHelper() {
       urlVersion++;
       urlMeta = null;
       if (view === "new") $("#url-details").innerHTML = "";
-      toast(auth.browser ? "Sign-in settings saved. Fetch details again to check access." : "Browser sign-in disabled.");
+      toast(auth.browser ? "Sign-in settings saved" : "Browser sign-in disabled");
     } catch (e) {
       error(e);
     } finally {
@@ -1090,7 +1146,7 @@ function renderQueue() {
       <div class="queue-list">${state.jobs.length ? state.jobs.map((j) => `
         <article class="job">
           <div class="job-head"><span class="job-symbol">${icon(j.kind === "url" ? "link" : "file")}</span><div class="job-title"><h2>${escape(j.title)}</h2><span class="job-status" data-state="${escape(j.state)}">${escape(jobStates[j.state] || j.state)}</span><small>${duration(j.duration)}${rangeLabel(j.range) ? ` · ${rangeLabel(j.range)}` : ""}</small></div>
-            <div class="controls">${j.sessionId ? `<button data-open="${j.sessionId}">Open transcript</button>` : ""}${!terminal.has(j.state) ? `<button data-cancel="${j.id}">Cancel</button>` : j.state !== "completed" ? `<button data-retry="${j.id}">Retry</button>` : ""}</div>
+            <div class="controls">${j.sessionId ? `<button data-open="${j.sessionId}">Open transcript</button>` : ""}${jobNeedsURLSignIn(j) ? `<button data-repair-sign-in="${escape(j.id)}">URL sign-in settings</button>` : ""}${!terminal.has(j.state) ? `<button data-cancel="${j.id}">Cancel</button>` : j.state !== "completed" ? `<button data-retry="${j.id}">Retry</button>` : ""}</div>
           </div>
           ${j.state === "downloading" ? downloadProgressHTML(j) : ""}
           ${j.state === "transcribing" || j.state === "paused" || j.state === "completed" ? `<div class="job-progress"><progress max="1" value="${j.progress || 0}" aria-label="Transcription progress"></progress><span>${Math.floor((j.progress || 0) * 100)}%</span></div><small class="job-timing">${clock(j.processed)} processed · ${clock(j.elapsed)} elapsed</small>` : ""}
@@ -1100,7 +1156,13 @@ function renderQueue() {
   bindRows();
   content.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => action("cancel", b.dataset.cancel)));
   content.querySelectorAll("[data-retry]").forEach((b) => (b.onclick = () => action("retry", b.dataset.retry)));
-  if ($("#queue-import")) $("#queue-import").onclick = () => navigate("new");
+  content.querySelectorAll("[data-repair-sign-in]").forEach((button) => {
+    button.onclick = () => {
+      const job = state.jobs.find((entry) => entry.id === button.dataset.repairSignIn);
+      if (job && jobNeedsURLSignIn(job)) openURLSignIn(job.source, job.error, job.id);
+    };
+  });
+  if ($("#queue-import")) $("#queue-import").onclick = () => navigate("new", "import");
   $("#clear-queue").onclick = clearQueue;
 }
 async function clearQueue() {
@@ -1398,8 +1460,7 @@ function closeNotebookActions(actions) {
   actions.querySelector("summary").focus();
 }
 function openMeetingSettings() {
-  navigate("settings");
-  $("#meeting-provider")?.focus();
+  navigate("settings", "meetings");
 }
 function applyMeeting(id, meeting) {
   if (!meeting || selected?.id !== id) return false;
@@ -1930,17 +1991,6 @@ function renameSession() {
     if (e.key === "Escape") title.textContent = original;
   };
 }
-function readSettings() {
-  return {
-    ...state.settings,
-    modelPath: $("#model-path").value.trim(),
-    modelDir: $("#model-dir").value.trim(),
-    language: $("#language").value,
-    prompt: $("#context-prompt").value,
-    skipQuietImports: $("#skip-quiet-imports").checked,
-    menuBarIcon: $("#menu-bar-icon").checked,
-  };
-}
 const meetingPromptFields = [
   { id: "summary", label: "Empty notebook", description: "Generate meeting notes from the transcript." },
   { id: "enhancement", label: "Notebook with written notes", description: "Add transcript details to your original notes." },
@@ -1948,8 +1998,8 @@ const meetingPromptFields = [
 
 function meetingPromptSettings() {
   if (!state.meetingPromptDefaults) return "";
-  return `<details class="meeting-prompt-settings" ${meetingPromptDraft ? "open" : ""}>
-    <summary>Prompts</summary>
+  return `<details class="settings-disclosure" ${meetingPromptDraft ? "open" : ""}>
+    <summary>Note style and prompts</summary>
     <label class="field"><span>Note style</span>
       <select id="meeting-document-style" aria-describedby="meeting-document-style-help">
         <option value="">Keep original outline</option>
@@ -2049,9 +2099,7 @@ function meetingProviderSettings() {
       </div>
     </div>
     <div class="controls"><button id="save-meeting-provider" class="primary">Save provider</button><button id="remove-meeting-provider-key" hidden>Remove saved key</button></div>` : "";
-  return `<section class="settings-group" aria-labelledby="meeting-provider-heading">
-    <h2 id="meeting-provider-heading">Meeting notes</h2>${controls}${prompts}
-  </section>`;
+  return `${controls}${prompts}`;
 }
 
 function renderChatGPTAccounts(id, model) {
@@ -2186,10 +2234,11 @@ function bindMeetingProviderSettings() {
 }
 
 function liveReviewSettings() {
-  return `<section class="settings-group" aria-labelledby="live-review-heading">
-    <h2 id="live-review-heading">Live transcript review</h2>
-    <label><input id="live-review-enabled" type="checkbox" ${state.settings.liveReview ? "checked" : ""}> Suggest corrections while recording</label>
-    <p>Off by default to keep recording responsive. Turn it on to get optional suggestions. You decide which ones to accept.</p>
+  return `<div class="settings-row settings-row-action">
+      <div><label for="live-review-enabled">Suggest corrections while recording</label>
+        <p id="live-review-enabled-help">Review suggestions and decide which ones to accept. Leaving this off keeps recording more responsive.</p></div>
+      <input id="live-review-enabled" type="checkbox" aria-describedby="live-review-enabled-help" ${state.settings.liveReview ? "checked" : ""}>
+    </div>
     <label class="field"><span>Review model</span><select id="live-review-model" aria-describedby="live-review-help live-review-download-status">
       <option value="">Reuse recording model</option>
       ${state.modelCatalog.map((model) => `<option value="${escape(model.id)}">${escape(model.name)} · audio review</option>`).join("")}
@@ -2197,8 +2246,7 @@ function liveReviewSettings() {
     </select></label>
     <p id="live-review-help"></p>
     <p id="live-review-download-status" role="status"></p>
-    <div class="controls"><button id="download-live-review">Download model</button><button id="remove-live-review" hidden>Remove model</button><button id="save-live-review">Save live review</button></div>
-  </section>`;
+    <div class="controls"><button id="save-live-review" class="primary">Save live review</button><button id="download-live-review">Download model</button><button id="remove-live-review" hidden>Remove model</button></div>`;
 }
 function updateLiveReviewControls() {
   if (view !== "settings") return;
@@ -2215,7 +2263,7 @@ function updateLiveReviewControls() {
   const remove = $("#remove-live-review");
   remove.hidden = !cleanup || !status.managed;
   remove.disabled = state.modelInventory.busy || state.live.active;
-  $("#save-live-review").disabled = state.live.active ||
+  $("#save-live-review").disabled = savingLiveReview || state.live.active ||
     (!reuse && (!model || ($("#live-review-enabled").checked && !installed)));
   $("#live-review-help").textContent = reuse
     ? "Rechecks uncertain words against the audio when the recording model is idle. Uses the model you choose for each recording. No extra download."
@@ -2227,27 +2275,36 @@ function updateLiveReviewControls() {
     `Free download · ${formatBytes(model.bytes)}`;
 }
 async function saveLiveReview() {
-  const button = $("#save-live-review");
+  if (savingLiveReview) return;
   const enabled = $("#live-review-enabled").checked;
   const modelId = $("#live-review-model").value;
-  button.disabled = true;
+  savingLiveReview = true;
+  updateLiveReviewControls();
   try {
     await rpc("liveReview", { enabled, modelId });
     state.settings.liveReview = enabled;
     state.settings.liveReviewModel = modelId;
-    if (view === "settings") renderSettings();
     toast("Live review settings saved");
   } catch (e) {
     error(e);
   } finally {
+    savingLiveReview = false;
     updateLiveReviewControls();
   }
 }
 function appearanceSettings() {
   const selected = storage.getItem("colorScheme") || "slate";
-  return `<section class="settings-group appearance-settings"><div class="settings-section-head"><div><h2>Appearance</h2><p>Make a little room for your own style.</p></div><label class="filter-control">Appearance<select id="appearance"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
-    <div class="theme-options" role="group" aria-label="Color scheme">${colorSchemes.map(([id, name, description, a, b, c]) => `<button class="theme-option" data-scheme="${id}" aria-pressed="${id === selected}" style="--swatch-accent:${a};--swatch-soft:${b};--swatch-dark:${c}"><span class="theme-preview" aria-hidden="true"><i></i><i></i><i></i></span><span class="theme-name">${name}<span class="theme-check">${icon("check")}</span></span><small>${description}</small></button>`).join("")}</div>
-    </section>`;
+  return `<div class="settings-row">
+      <label for="appearance">Appearance</label>
+      <select id="appearance"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </div>
+    <div class="settings-row settings-row-wide" role="group" aria-labelledby="color-scheme-heading">
+      <h3 id="color-scheme-heading">Color scheme</h3>
+      <div class="theme-options">${colorSchemes.map(([id, name, a, b, c]) =>
+        `<button class="theme-option" data-scheme="${id}" aria-pressed="${id === selected}" style="--swatch-accent:${a};--swatch-soft:${b};--swatch-dark:${c}">
+          <span class="theme-preview" aria-hidden="true"><i></i><i></i><i></i></span>${name}<span class="theme-check">${icon("check")}</span>
+        </button>`).join("")}</div>
+    </div>`;
 }
 function bindAppearanceSettings() {
   $("#appearance").value = storage.getItem("appearance") || "system";
@@ -2293,7 +2350,7 @@ function renderModelLibrary() {
       <option value="default" ${state.settings.askModel ? "" : "selected"}>Use my default</option>
       <option value="ask" ${state.settings.askModel ? "selected" : ""}>Ask each time</option></select></label>
   </div>
-  <p>Choose a different installed model before you start a recording or queue an import.</p>`;
+  <p>Installed models work offline. You can switch models before a recording or import.</p>`;
   library.querySelectorAll("[data-model-download]").forEach((button) => {
     button.onclick = () => changeInstalledModel(button, "downloadModel", button.dataset.modelDownload);
   });
@@ -2343,25 +2400,114 @@ async function saveModelPreference(id, ask) {
     renderModelLibrary();
   }
 }
+function recognitionSettings() {
+  return `<div class="settings-row">
+      <div><label for="language">Language</label>
+        <p id="language-help">Taglish keeps English and Tagalog. Choose Automatic to include other languages.</p></div>
+      <select id="language" aria-describedby="language-help">
+        <option value="taglish">Taglish (English and Tagalog)</option>
+        <option value="auto">Automatic (all languages)</option>
+        <option value="en">English</option>
+        <option value="tl">Filipino / Tagalog</option>
+      </select>
+    </div>
+    <div class="settings-row settings-row-wide">
+      <div><label for="context-prompt">Vocabulary hints</label>
+        <p id="vocabulary-help">List names, acronyms, or terms you expect to hear in new recordings and imports. Leave blank for general audio.</p></div>
+      <textarea id="context-prompt" rows="2" aria-describedby="vocabulary-help" placeholder="e.g. Tala, Ateneo de Manila, Kubernetes, barangay"></textarea>
+    </div>
+    <div class="settings-row settings-row-action">
+      <div><label for="skip-quiet-imports">Skip nearly silent audio in imports</label>
+        <p id="skip-quiet-help">Speeds up imports with long pauses and preserves timestamps. Leave off for faint recordings.</p></div>
+      <input id="skip-quiet-imports" type="checkbox" aria-describedby="skip-quiet-help" ${state.settings.skipQuietImports ? "checked" : ""}>
+    </div>
+    <div class="settings-actions"><button id="save-settings" class="primary">Save transcription settings</button></div>`;
+}
+
+function modelFileSettings() {
+  const { modelPath, modelDir } = state.settings;
+  return `<div id="model-library"></div>
+      <details class="settings-disclosure">
+        <summary>Use an existing model file</summary>
+        <label class="field"><span>Existing model path</span><input id="model-path" value="${escape(modelPath || "")}" placeholder="/path/to/ggml-model.bin"></label>
+        <label class="field"><span>Additional model directory</span><input id="model-dir" value="${escape(modelDir || "")}" placeholder="Optional directory to search"></label>
+        <div class="controls"><button id="choose-model">Choose model file…</button><button id="verify-model" class="primary">Save and verify model</button></div>
+      </details>
+      <div class="settings-footnote" id="tensor-acceleration" role="status">${escape(state.tensorAcceleration || "Tensor acceleration status appears after Whisper loads.")}</div>`;
+}
+
+function generalSettings() {
+  return `${appearanceSettings()}
+    <div class="settings-row settings-row-action">
+      <div><label for="menu-bar-icon">Show Tala in the menu bar</label>
+        <p id="menu-bar-icon-help">Access quick recording controls from the menu bar.</p></div>
+      <input id="menu-bar-icon" type="checkbox" aria-describedby="menu-bar-icon-help" ${state.settings.menuBarIcon ? "checked" : ""}>
+    </div>
+    <div class="settings-row settings-row-action settings-storage">
+      <div><h3>Transcript folder</h3><p class="settings-path">${escape(state.output || "~/Documents/Tala/")}</p>
+        <p>Tala deletes temporary audio after processing.</p></div>
+      <button id="open-storage">Open folder</button>
+    </div>`;
+}
+
+let settingsSection = "transcription";
+function focusSettingsSection() {
+  $(`#settings-${settingsSection}-heading`).focus({ preventScroll: true });
+}
+function selectSettingsSection(section) {
+  if (section !== settingsSection) {
+    $(`#settings-${settingsSection}`).hidden = true;
+    $(`[data-settings-section="${settingsSection}"]`).removeAttribute("aria-current");
+    settingsSection = section;
+    $(`#settings-${section}`).hidden = false;
+    $(`[data-settings-section="${section}"]`).setAttribute("aria-current", "true");
+    content.scrollTop = 0;
+  }
+  focusSettingsSection();
+}
+
+function bindSettingsSave(selector, operation, read, message) {
+  const button = $(selector);
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await rpc(operation, read());
+      toast(message);
+    } catch (e) {
+      error(e);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
 function renderSettings() {
   const s = state.settings;
-  page(
-    `<h1 class="visually-hidden">Settings</h1>
-    <section class="settings-group" aria-labelledby="models-heading">
-      <h2 id="models-heading">Transcription models</h2>
-      <p>Start with the default for live recording and everyday imports. Add another model for difficult audio or a machine with less memory. Installed models work offline.</p>
-      <div id="model-library"></div>
-      <small id="tensor-acceleration" class="muted" role="status">${escape(state.tensorAcceleration || "Tensor acceleration status appears after Whisper loads.")}</small>
-      <details class="model-file-settings">
-        <summary>Use an existing model file</summary>
-        <label class="field"><span>Existing model path</span><input id="model-path" value="${escape(s.modelPath || "")}" placeholder="/path/to/ggml-model.bin"></label>
-        <label class="field"><span>Additional model directory</span><input id="model-dir" value="${escape(s.modelDir || "")}" placeholder="Optional directory to search"></label>
-        <div class="controls"><button id="choose-model">Choose model file…</button><button id="verify-model">Save and verify model</button></div>
-      </details>
-    </section>
-    ${meetingProviderSettings()}
-    ${appearanceSettings()}<div class="settings-group"><h2>Recognition</h2><label class="field"><span>Language</span><select id="language"><option value="taglish">Taglish (English and Tagalog)</option><option value="auto">Automatic (all supported languages)</option><option value="en">English</option><option value="tl">Filipino / Tagalog</option></select></label><label class="field"><span>Vocabulary hints (optional)</span><textarea id="context-prompt" aria-describedby="vocabulary-help" placeholder="e.g. Tala, Ateneo de Manila, Kubernetes, barangay"></textarea></label><p id="vocabulary-help">Help Whisper recognize unusual names, acronyms, and technical terms by listing words you expect to hear, or adding a short description of the recording. For example: “A Taglish lecture about Kubernetes at Ateneo de Manila.” This is a recognition hint, not a replacement list or an instruction to rewrite text. It may improve spelling but does not guarantee it. Leave blank for general recordings. Applies to new audio in live, file, and URL transcriptions.</p><p>Taglish skips chunks that Whisper detects as languages other than English or Tagalog. Choose Automatic to include other languages. Translation is disabled.</p><label><input id="skip-quiet-imports" type="checkbox" aria-describedby="skip-quiet-help" ${s.skipQuietImports ? "checked" : ""}> Skip nearly silent import windows</label><p id="skip-quiet-help">Speeds up file and URL imports with long pauses by skipping windows that stay nearly silent throughout. Source timestamps are preserved. Leave off for very faint recordings.</p><button id="save-settings" class="primary">Save settings</button></div>${liveReviewSettings()}<div class="settings-group"><h2>Application</h2><label><input id="menu-bar-icon" type="checkbox" ${s.menuBarIcon ? "checked" : ""}> Show Tala in the menu bar</label><p>Off by default. Enable quick recording controls in the menu bar. You can always reopen Tala from the Dock.</p></div><div class="settings-group"><h2>Media tools</h2><p>Tala uses FFmpeg for media files and yt-dlp for supported links.</p><div id="dependency-checks" aria-live="polite"></div>${signInHelper()}</div><div class="settings-group"><h2>Storage</h2><p>${escape(state.output || "~/Documents/Tala/")}<br>Temporary audio is deleted after processing.</p><button id="open-storage">Open transcript folder</button></div>`,
-  );
+  const meetings = meetingProviderSettings();
+  const sections = [
+    ["transcription", "Transcription", recognitionSettings()],
+    ["models", "Transcription models", modelFileSettings(), "Models"],
+    ["review", "Live transcript review", liveReviewSettings(), "Live review"],
+    ["meetings", "Meeting notes", meetings],
+    ["media", "Media imports", `<p>FFmpeg handles media files. yt-dlp fetches audio from supported links.</p>
+      <div id="dependency-checks" aria-live="polite"></div>${signInHelper()}`],
+    ["general", "General", generalSettings()],
+  ].filter(([, , body]) => body);
+  if (!sections.some(([id]) => id === settingsSection)) settingsSection = "transcription";
+  page(`<div class="settings-sidebar">
+      <h1>Settings</h1>
+      <nav class="settings-nav" aria-label="Settings sections">
+        ${sections.map(([id, title, , navLabel]) => `<button type="button" data-settings-section="${id}" aria-controls="settings-${id}" ${id === settingsSection ? 'aria-current="true"' : ""}>${navLabel || title}</button>`).join("")}
+      </nav>
+    </div>
+    <div class="settings-panels">
+      ${sections.map(([id, title, body]) => `<section id="settings-${id}" class="settings-group" aria-labelledby="settings-${id}-heading" ${id === settingsSection ? "" : "hidden"}>
+        <h2 id="settings-${id}-heading" tabindex="-1">${title}</h2>${body}
+      </section>`).join("")}
+    </div>`, "settings-page");
+  content.querySelectorAll("[data-settings-section]").forEach((button) => {
+    button.onclick = () => selectSettingsSection(button.dataset.settingsSection);
+  });
   renderModelLibrary();
   bindMeetingProviderSettings();
   bindMeetingPromptSettings();
@@ -2398,37 +2544,18 @@ function renderSettings() {
     }
   };
   $("#choose-model").onclick = () => action("pickModel");
-  $("#verify-model").onclick = async () => {
-    const button = $("#verify-model");
-    button.disabled = true;
-    try {
-      const settings = readSettings();
-      state.settings = (await rpc("settings", settings)) || settings;
-      renderSettings();
-      toast("Model verified");
-    } catch (e) {
-      error(e);
-    } finally {
-      if ($("#verify-model")) $("#verify-model").disabled = false;
-    }
-  };
-  $("#save-settings").onclick = async () => {
-    const b = $("#save-settings");
-    b.disabled = true;
-    try {
-      const settings = readSettings();
-      state.settings = (await rpc("settings", settings)) || settings;
-      renderSettings();
-      toast("Settings saved");
-    } catch (e) {
-      error(e);
-    } finally {
-      if ($("#save-settings")) $("#save-settings").disabled = false;
-    }
-  };
+  bindSettingsSave("#verify-model", "modelFileSettings", () => ({
+    modelPath: $("#model-path").value.trim(),
+    modelDir: $("#model-dir").value.trim(),
+  }), "Model settings saved");
+  bindSettingsSave("#save-settings", "recognitionSettings", () => ({
+    language: $("#language").value,
+    prompt: $("#context-prompt").value,
+    skipQuietImports: $("#skip-quiet-imports").checked,
+  }), "Transcription settings saved");
   $("#open-storage").onclick = () => action("reveal", "");
 }
-$("#error button").onclick = () => ($("#error").hidden = true);
+$("#dismiss-error").onclick = () => ($("#error").hidden = true);
 document
   .querySelectorAll("[data-nav]")
   .forEach((b) => (b.onclick = () => navigate(b.dataset.nav)));
@@ -2477,6 +2604,7 @@ document.addEventListener("pointerdown", (event) => {
   if (actions && !actions.contains(event.target)) actions.open = false;
 });
 document.addEventListener("keydown", (e) => {
+  if ($("#walkthrough")?.open) return;
   if (e.metaKey && e.key.toLowerCase() === "n") {
     e.preventDefault();
     navigate("new");
@@ -2506,7 +2634,80 @@ setInterval(() => {
     );
   }
 }, 1000);
+
+function showFirstRunWalkthrough(snapshot) {
+  const dialog = $("#walkthrough");
+  if (view !== "new" || files.length || state.live.active || !snapshot ||
+      snapshot.hasSavedSettings || snapshot.sessions?.length || snapshot.jobs?.length ||
+      Object.keys(preferences).length || typeof dialog?.showModal !== "function" || dialog.open) return;
+
+  const steps = [
+    ["record", "Record or take meeting notes", "Open Record, choose an audio source, then select Start recording or Start meeting. If you need a model, select Set up models."],
+    ["import", "Import audio or video", "Open Import to choose a file or fetch a media link. You can also drop a file onto Tala. Review the source, then select Add to queue."],
+    ["file", "Find your work", "Open Sessions for previous transcripts and meeting notes. Use Settings to change transcription options, models, and media tools."],
+  ];
+  const previousFocus = document.activeElement;
+  const heading = $("#walkthrough-step-title");
+  const skip = $("#walkthrough-skip");
+  const back = $("#walkthrough-back");
+  const next = $("#walkthrough-next");
+  let step = 0;
+
+  const isLast = () => step === steps.length - 1;
+  function renderStep() {
+    const [symbol, title, copy] = steps[step];
+    $("#walkthrough-icon").innerHTML = icon(symbol);
+    $("#walkthrough-progress").textContent = `Step ${step + 1} of ${steps.length}`;
+    heading.textContent = title;
+    $("#walkthrough-step-copy").textContent = copy;
+    back.hidden = step === 0;
+    next.textContent = isLast() ? "Get started" : "Next";
+  }
+  function finish(outcome) {
+    storage.setItem("walkthrough", outcome);
+    dialog.close();
+    const focus = previousFocus?.isConnected && previousFocus !== document.body ? previousFocus : content;
+    focus.focus({ preventScroll: true });
+  }
+
+  skip.onclick = () => finish("skipped");
+  dialog.oncancel = (e) => {
+    e.preventDefault();
+    finish("skipped");
+  };
+  dialog.onkeydown = (e) => {
+    if (e.key !== "Tab") return;
+    e.preventDefault();
+    // Keep these controls reachable when macOS skips buttons during Tab traversal.
+    const controls = back.hidden ? [skip, next] : [skip, back, next];
+    if (e.shiftKey) controls.reverse();
+    const index = controls.indexOf(document.activeElement);
+    controls[(index + 1) % controls.length].focus();
+  };
+  back.onclick = () => {
+    step--;
+    renderStep();
+    heading.focus();
+  };
+  next.onclick = () => {
+    if (isLast()) {
+      finish("completed");
+      return;
+    }
+    step++;
+    renderStep();
+    heading.focus();
+  };
+
+  renderStep();
+  dialog.showModal();
+  heading.focus();
+}
+
 syncNavigation();
 render();
 if (window.webkit?.messageHandlers?.tala)
-  rpc("snapshot").then(applySnapshot).catch(error);
+  rpc("snapshot").then((snapshot) => {
+    applySnapshot(snapshot);
+    showFirstRunWalkthrough(snapshot);
+  }).catch(error);

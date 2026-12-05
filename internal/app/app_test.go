@@ -23,6 +23,21 @@ func controller(t *testing.T) *Controller {
 	c.cond = sync.NewCond(&c.mu)
 	return c
 }
+
+func TestSnapshotDistinguishesSavedSettingsFromDefaults(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c := controller(t)
+	if got := c.Snapshot().(map[string]any)["hasSavedSettings"]; got != false {
+		t.Fatalf("fresh snapshot hasSavedSettings = %v, want false", got)
+	}
+	if err := c.Models.Save(c.Models.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Snapshot().(map[string]any)["hasSavedSettings"]; got != true {
+		t.Fatalf("configured snapshot hasSavedSettings = %v, want true", got)
+	}
+}
+
 func TestRecordingSourceSynchronization(t *testing.T) {
 	c := controller(t)
 	if e := c.SetMode(audio.ModeMicrophone); e != nil {
@@ -65,6 +80,33 @@ func TestMenuBarPreferenceWithoutModelAndWhileRecording(t *testing.T) {
 	}
 	if c.Models.Settings().MenuBarIcon {
 		t.Fatal("icon was not disabled")
+	}
+}
+
+func TestTranscriptionSettingsSectionsPreserveOtherPreferences(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c := controller(t)
+	c.Models = models.Manager{Home: t.TempDir(), WorkingDir: t.TempDir()}
+	want := models.Settings{
+		Language: "auto", ModelDir: t.TempDir(), MenuBarIcon: true, AskModel: true,
+		URLAuth: media.URLAuth{Browser: "firefox"},
+	}
+	if err := c.Models.Save(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ConfigureRecognition("taglish", "Ateneo", true); err != nil {
+		t.Fatal(err)
+	}
+	want.Language, want.Prompt, want.SkipQuietImports = "taglish", "Ateneo", true
+	if got := c.Models.Settings(); got != want {
+		t.Fatalf("unexpected preferences after recognition save: %+v", got)
+	}
+	if err := c.ConfigureModelFiles("", ""); err != nil {
+		t.Fatal(err)
+	}
+	want.ModelDir = ""
+	if got := c.Models.Settings(); got != want {
+		t.Fatalf("unexpected preferences after model file save: %+v", got)
 	}
 }
 
