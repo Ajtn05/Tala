@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"tala/internal/audio"
@@ -72,7 +73,7 @@ func TestMenuBarPreferenceWithoutModelAndWhileRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.MenuBarIcon = true
-	if got := c.Models.Settings(); got != want {
+	if got := c.Models.Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("other settings changed: %+v", got)
 	}
 	if err := c.SetMenuBarIcon(false); err != nil {
@@ -98,14 +99,14 @@ func TestTranscriptionSettingsSectionsPreserveOtherPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.Language, want.Prompt, want.SkipQuietImports = "taglish", "Ateneo", true
-	if got := c.Models.Settings(); got != want {
+	if got := c.Models.Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected preferences after recognition save: %+v", got)
 	}
 	if err := c.ConfigureModelFiles("", ""); err != nil {
 		t.Fatal(err)
 	}
 	want.ModelDir = ""
-	if got := c.Models.Settings(); got != want {
+	if got := c.Models.Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected preferences after model file save: %+v", got)
 	}
 }
@@ -123,7 +124,7 @@ func TestURLSignInPreferencePreservesSettingsDuringActiveWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.URLAuth = auth
-	if got := c.Models.Settings(); got != want {
+	if got := c.Models.Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("unrelated settings changed: %+v", got)
 	}
 	if err := c.SetURLAuth(media.URLAuth{Browser: "bad"}); err == nil {
@@ -523,5 +524,123 @@ func TestQueuedModelSurvivesDefaultChangeAndRetry(t *testing.T) {
 	}
 	if _, err := c.EnqueueWithOptions(path, "file", ImportOptions{ModelID: "large-v3"}); err == nil {
 		t.Fatal("queued an explicitly selected model that is not installed")
+	}
+}
+
+func TestStartMeetingRespectsAudioSourceAndBlankDrafts(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c := controller(t)
+	c.Events = make(chan Event, 32)
+	c.workerDone = make(chan struct{})
+	close(c.workerDone)
+	c.modelScanDone = true
+	c.modelStates = map[string]models.Status{
+		models.DefaultID: {ID: models.DefaultID, Path: filepath.Join(t.TempDir(), "missing.bin")},
+	}
+	c.Model = c.modelStates[models.DefaultID]
+	if err := c.SetMode(audio.ModeMicrophone); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.StartMeetingWithModel(""); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.LiveState().Mode; got != audio.ModeMicrophone {
+		t.Fatalf("StartMeetingWithModel overrode mode: got %v, want %v", got, audio.ModeMicrophone)
+	}
+	c.Close()
+	items, err := c.Store.List()
+	if err != nil || len(items) != 1 || items[0].Type != "meeting" || items[0].Source != audio.Microphone {
+		t.Fatalf("unexpected meeting session: %+v, %v", items, err)
+	}
+
+	c2 := controller(t)
+	c2.Events = make(chan Event, 32)
+	draft, err := c2.CreateBlankMeeting("Agenda prep", "Product")
+	if err != nil || draft.Status != "draft" || draft.PreferredView != "notes" || draft.Folder != "Product" {
+		t.Fatalf("CreateBlankMeeting = %+v, %v", draft, err)
+	}
+	c2.mu.Lock()
+	c2.live.Active = true
+	c2.live.State = "recording"
+	c2.mu.Unlock()
+	if err := c2.PauseRecording(); err != nil || !c2.LiveState().Paused || !c2.livePaused.Load() {
+		t.Fatalf("PauseRecording failed: %v %+v", err, c2.LiveState())
+	}
+	if err := c2.ResumeRecording(); err != nil || c2.LiveState().Paused || c2.livePaused.Load() {
+		t.Fatalf("ResumeRecording failed: %v %+v", err, c2.LiveState())
+	}
+}
+
+func TestAudioSettingsAndRecognitionPreserveCustomTemplates(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c := controller(t)
+	c.Events = make(chan Event, 32)
+	c.Models = models.Manager{Home: t.TempDir(), WorkingDir: t.TempDir()}
+	tpl := models.MeetingTemplate{ID: "custom-standup", Name: "Team Standup", Style: "topic-document-v2", Prompt: "Summarize blockers."}
+	if _, err := c.SaveCustomTemplate(tpl); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ConfigureAudioSettings("2:USB Mic", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ConfigureRecognition("en", "Tala", true); err != nil {
+		t.Fatal(err)
+	}
+	got := c.Models.Settings()
+	if got.AudioDevice != "2:USB Mic" || !got.RetainLiveAudio || !got.SkipCloudConfirm || len(got.CustomTemplates) != 1 || got.CustomTemplates[0] != tpl {
+		t.Fatalf("settings lost fields across saves: %+v", got)
+	}
+}
+
+func TestCloudEnhancementDoesNotBlockRecordingStart(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c := controller(t)
+	c.Events = make(chan Event, 32)
+	c.workerDone = make(chan struct{})
+	close(c.workerDone)
+	c.modelScanDone = true
+	c.modelStates = map[string]models.Status{
+		models.DefaultID: {ID: models.DefaultID, Path: filepath.Join(t.TempDir(), "missing.bin")},
+	}
+	c.Model = c.modelStates[models.DefaultID]
+	c.mu.Lock()
+	c.summaryID = "other-session"
+	c.meetingTarget = meetingTarget{Provider: "openai", Model: "gpt-5.4-mini"}
+	c.mu.Unlock()
+	if err := c.StartWithModel(""); err != nil {
+		t.Fatalf("cloud summary unexpectedly blocked recording: %v", err)
+	}
+	c.Close()
+
+	c2 := controller(t)
+	c2.mu.Lock()
+	c2.summaryID = "other-session"
+	c2.meetingTarget = meetingTarget{Provider: ""}
+	c2.mu.Unlock()
+	if err := c2.StartWithModel(""); err == nil {
+		t.Fatal("local summary failed to block recording")
+	}
+}
+
+func TestLiveAudioRecorderWritesValidWAV(t *testing.T) {
+	rec, err := newLiveAudioRecorder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.appendFrame(audio.Frame{Source: audio.Microphone, Rate: 16000, Start: 0, Samples: []float32{0.5, -0.5, 0.25}})
+	rec.appendFrame(audio.Frame{Source: audio.System, Rate: 16000, Start: 0, Samples: []float32{0.25, 0.25}})
+	destDir := t.TempDir()
+	path, err := rec.finishWithTool(context.Background(), destDir, func(string) (string, error) {
+		return "", os.ErrNotExist
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" || len(data) != 44+3*2 {
+		t.Fatalf("unexpected WAV output: len=%d header=%q", len(data), data[:12])
 	}
 }

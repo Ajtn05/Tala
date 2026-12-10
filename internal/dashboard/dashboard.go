@@ -25,12 +25,13 @@ import (
 	"unsafe"
 
 	"tala/internal/app"
+	"tala/internal/audio"
 	"tala/internal/media"
 	"tala/internal/models"
 	"tala/internal/session"
 )
 
-//go:embed assets/*
+//go:embed assets/* assets/js/*
 var assets embed.FS
 var current *Host
 var currentMu sync.Mutex
@@ -72,7 +73,14 @@ func (h *Host) Init() {
 	currentMu.Unlock()
 	html, _ := assets.ReadFile("assets/index.html")
 	css, _ := assets.ReadFile("assets/style.css")
-	js, _ := assets.ReadFile("assets/app.js")
+	var scripts []string
+	for _, name := range []string{
+		"00-core.js", "10-home.js", "20-import-queue.js", "30-history.js",
+		"40-session.js", "50-notebook.js", "60-transcript.js", "70-settings.js", "99-main.js",
+	} {
+		script, _ := assets.ReadFile("assets/js/" + name)
+		scripts = append(scripts, string(script))
+	}
 	markdown, _ := assets.ReadFile("assets/markdown-it.umd.min.js")
 	logo, _ := assets.ReadFile("assets/logo.svg")
 	font, _ := assets.ReadFile("assets/manrope.ttf")
@@ -80,7 +88,7 @@ func (h *Host) Init() {
 	page = strings.ReplaceAll(page, "/*FONT*/", base64.StdEncoding.EncodeToString(font))
 	page = strings.ReplaceAll(page, "/*LOGO*/", string(logo))
 	page = strings.ReplaceAll(page, "/*MARKDOWN*/", string(markdown))
-	page = strings.ReplaceAll(page, "/*SCRIPT*/", "try {\n"+string(js)+"\n} catch(e) {document.getElementById('error').hidden=false;document.querySelector('#error span').textContent=String(e.stack||e);}")
+	page = strings.ReplaceAll(page, "/*SCRIPT*/", "\"use strict\";\ntry {\n"+strings.Join(scripts, "\n")+"\n} catch(e) {document.getElementById('error').hidden=false;document.querySelector('#error span').textContent=String(e.stack||e);}")
 	p := str(page)
 	C.dashboardInit(p)
 	C.free(unsafe.Pointer(p))
@@ -143,6 +151,30 @@ func decode(raw json.RawMessage, v any) error {
 	}
 	return json.Unmarshal(raw, v)
 }
+func decodeStartPayload(raw json.RawMessage) (string, *audio.Mode, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "", nil, nil
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var id string
+		err := json.Unmarshal(raw, &id)
+		return id, nil, err
+	}
+	var payload struct {
+		ModelID string `json:"modelId"`
+		Mode    *int   `json:"mode"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return "", nil, err
+	}
+	var mode *audio.Mode
+	if payload.Mode != nil {
+		m := audioMode(*payload.Mode)
+		mode = &m
+	}
+	return payload.ModelID, mode, nil
+}
 func (h *Host) handle(raw string) {
 	var r request
 	if json.Unmarshal([]byte(raw), &r) != nil {
@@ -183,35 +215,39 @@ func (h *Host) dispatch(r request) (any, error) {
 	case "search":
 		var q string
 		_ = decode(r.Data, &q)
-		q = strings.ToLower(q)
-		items, e := c.Store.List()
+		if strings.TrimSpace(q) == "" {
+			items, e := c.Store.List()
+			if e != nil {
+				return nil, e
+			}
+			ids := make([]string, 0, len(items))
+			for _, item := range items {
+				ids = append(ids, item.ID)
+			}
+			return ids, nil
+		}
+		hits, e := c.Store.Search(q)
 		if e != nil {
 			return nil, e
 		}
-		ids := []string{}
-		for _, item := range items {
-			v, e := c.Store.Get(item.ID)
-			if e != nil {
-				continue
-			}
-			match := strings.Contains(strings.ToLower(v.Title), q)
-			if v.Meeting != nil {
-				match = match || strings.Contains(strings.ToLower(v.Meeting.Notes), q) || strings.Contains(strings.ToLower(v.Meeting.Summary), q)
-			}
-			for _, seg := range v.Segments {
-				if strings.Contains(strings.ToLower(session.Text(v, seg)), q) {
-					match = true
-					break
-				}
-			}
-			if match {
-				ids = append(ids, v.ID)
+		ids := make([]string, 0, len(hits))
+		seen := make(map[string]bool, len(hits))
+		for _, hit := range hits {
+			if !seen[hit.SessionID] {
+				seen[hit.SessionID] = true
+				ids = append(ids, hit.SessionID)
 			}
 		}
 		return ids, nil
+	case "searchRich":
+		var q string
+		if err := decode(r.Data, &q); err != nil {
+			return nil, err
+		}
+		return c.Store.Search(q)
 	case "start":
-		var id string
-		if err := decode(r.Data, &id); err != nil {
+		id, mode, err := decodeStartPayload(r.Data)
+		if err != nil {
 			return nil, err
 		}
 		if r.ID < 0 && (c.Models.Settings().AskModel || c.ModelState().Path == "") {
@@ -219,13 +255,69 @@ func (h *Host) dispatch(r request) (any, error) {
 			h.Send(app.Event{Type: "chooseRecordingModel"})
 			return nil, nil
 		}
-		return nil, c.StartWithModel(id)
+		return nil, c.StartWithOptions(id, mode)
 	case "startMeeting":
-		var id string
-		if err := decode(r.Data, &id); err != nil {
+		id, mode, err := decodeStartPayload(r.Data)
+		if err != nil {
 			return nil, err
 		}
-		return nil, c.StartMeetingWithModel(id)
+		if r.ID < 0 && (c.Models.Settings().AskModel || c.ModelState().Path == "") {
+			h.Show()
+			h.Send(app.Event{Type: "chooseRecordingModel"})
+			return nil, nil
+		}
+		return nil, c.StartMeetingWithOptions(id, mode)
+	case "createMeetingNote":
+		var d struct{ Title, Folder string }
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		v, err := c.CreateBlankMeeting(d.Title, d.Folder)
+		if err != nil {
+			return nil, err
+		}
+		if r.ID < 0 {
+			h.Show()
+			h.Send(app.Event{Type: "openSession", Data: v.ID})
+		}
+		return v, nil
+	case "startInSession":
+		var d struct {
+			ID      string `json:"id"`
+			ModelID string `json:"modelId"`
+			Mode    *int   `json:"mode"`
+		}
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		var mode *audio.Mode
+		if d.Mode != nil {
+			m := audioMode(*d.Mode)
+			mode = &m
+		}
+		return nil, c.StartRecordingInSession(d.ID, d.ModelID, mode)
+	case "pause":
+		return nil, c.PauseRecording()
+	case "resume":
+		return nil, c.ResumeRecording()
+	case "listMicrophones":
+		return c.ListMicrophones()
+	case "updateSessionMeta":
+		var d struct {
+			ID            string    `json:"id"`
+			Folder        *string   `json:"folder"`
+			Tags          *[]string `json:"tags"`
+			PreferredView *string   `json:"preferredView"`
+			Attendees     *[]string `json:"attendees"`
+		}
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		v, err := c.Store.UpdateMetadata(d.ID, d.Folder, d.Tags, d.PreferredView, d.Attendees)
+		if err == nil {
+			c.Emit("sessions", nil)
+		}
+		return v, err
 	case "saveMeetingNotes":
 		var d struct{ ID, Notes string }
 		if err := decode(r.Data, &d); err != nil {
@@ -281,6 +373,44 @@ func (h *Host) dispatch(r request) (any, error) {
 			return nil, err
 		}
 		return nil, c.CancelMeetingSummary(id)
+	case "saveMeetingTemplate":
+		var t models.MeetingTemplate
+		if err := decode(r.Data, &t); err != nil {
+			return nil, err
+		}
+		return c.SaveCustomTemplate(t)
+	case "deleteMeetingTemplate":
+		var id string
+		if err := decode(r.Data, &id); err != nil {
+			return nil, err
+		}
+		return c.DeleteCustomTemplate(id)
+	case "revertMeetingSummary":
+		var d struct {
+			ID    string `json:"id"`
+			Index int    `json:"index"`
+		}
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		m, err := c.Store.RevertMeetingSummary(d.ID, d.Index)
+		if err == nil {
+			c.Emit("meeting", map[string]any{"sessionId": d.ID, "meeting": m})
+			c.Emit("sessions", nil)
+		}
+		return m, err
+	case "askMeeting":
+		var req app.AskMeetingRequest
+		if err := decode(r.Data, &req); err != nil {
+			return nil, err
+		}
+		return c.AskMeeting(req)
+	case "cancelMeetingAsk":
+		var id string
+		if err := decode(r.Data, &id); err != nil {
+			return nil, err
+		}
+		return nil, c.CancelMeetingAsk(id)
 	case "stop":
 		c.Stop()
 		return nil, nil
@@ -460,6 +590,38 @@ func (h *Host) dispatch(r request) (any, error) {
 	case "verifyModel":
 		go c.Discover()
 		return nil, nil
+	case "audioSettings":
+		var d struct {
+			AudioDevice      string `json:"audioDevice"`
+			RetainLiveAudio  bool   `json:"retainLiveAudio"`
+			SkipCloudConfirm bool   `json:"skipCloudConfirm"`
+		}
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		if err := c.ConfigureAudioSettings(d.AudioDevice, d.RetainLiveAudio, d.SkipCloudConfirm); err != nil {
+			return nil, err
+		}
+		return c.Models.Settings(), nil
+	case "copyRich":
+		var d struct {
+			HTML  string `json:"html"`
+			Plain string `json:"plain"`
+			Toast string `json:"toast"`
+		}
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		toast := strings.TrimSpace(d.Toast)
+		if toast == "" {
+			toast = "Notes copied"
+		}
+		hStr, pStr, tStr := str(d.HTML), str(d.Plain), str(toast)
+		defer C.free(unsafe.Pointer(hStr))
+		defer C.free(unsafe.Pointer(pStr))
+		defer C.free(unsafe.Pointer(tStr))
+		C.dashboardCopyRich(hStr, pStr, tStr)
+		return nil, nil
 	case "export", "copy":
 		var d struct{ ID, Format, Mode string }
 		_ = decode(r.Data, &d)
@@ -473,8 +635,16 @@ func (h *Host) dispatch(r request) (any, error) {
 		}
 		p := str(text)
 		defer C.free(unsafe.Pointer(p))
+		copyToast, saveToast := "Transcript copied", "Transcript exported"
+		if d.Mode == "meeting" {
+			copyToast, saveToast = "Enhanced notes copied", "Enhanced notes exported"
+		} else if d.Mode == "meeting-original" {
+			copyToast, saveToast = "Notes copied", "Notes exported"
+		}
 		if r.Action == "copy" {
-			C.dashboardCopy(p)
+			t := str(copyToast)
+			defer C.free(unsafe.Pointer(t))
+			C.dashboardCopyWithToast(p, t)
 		} else {
 			name := strings.Map(func(r rune) rune {
 				if strings.ContainsRune("/:\\\x00", r) {
@@ -489,8 +659,10 @@ func (h *Host) dispatch(r request) (any, error) {
 			}
 			name += "." + d.Format
 			n := str(name)
+			t := str(saveToast)
 			defer C.free(unsafe.Pointer(n))
-			C.dashboardSave(n, p)
+			defer C.free(unsafe.Pointer(t))
+			C.dashboardSaveWithToast(n, p, t)
 		}
 		return nil, nil
 	case "top":

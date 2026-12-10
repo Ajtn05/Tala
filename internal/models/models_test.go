@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -77,11 +78,15 @@ func TestSettingsSurviveNewManager(t *testing.T) {
 	if got := m.Settings(); got.MenuBarIcon || got.Language != "taglish" || got.DefaultID() != "large-v3-turbo-q5" {
 		t.Fatalf("unexpected defaults: %+v, model %s", got, got.DefaultID())
 	}
-	want := Settings{DefaultModel: FullTurboID, ModelPath: "/original/model.bin", ModelDir: "/models", Language: "auto", Prompt: "Taglish", MenuBarIcon: true}
+	want := Settings{
+		DefaultModel: FullTurboID, ModelPath: "/original/model.bin", ModelDir: "/models", Language: "auto", Prompt: "Taglish", MenuBarIcon: true,
+		CustomTemplates:  []MeetingTemplate{{ID: "team", Name: "Team notes", Description: "Weekly updates", Style: "topic-document-v2", Prompt: "Capture updates."}},
+		SkipCloudConfirm: true, AudioDevice: "Built-in Microphone", RetainLiveAudio: true,
+	}
 	if e := m.Save(want); e != nil {
 		t.Fatal(e)
 	}
-	if got := (Manager{}).Settings(); got != want {
+	if got := (Manager{}).Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
 }

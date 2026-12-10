@@ -51,6 +51,11 @@ var notebookListMarker = regexp.MustCompile(`^([ \t]*)([-+*]|[0-9]{1,9}[.)])([ \
 // Source-note blocks do not overlap or drop characters. A long individual line
 // may have several fragments, all retaining the same original line identifier.
 func sourceNoteBlocks(notes string) []sourceNoteBlock {
+	return sourceNoteBlocksWithBudget(notes, meetingBudgetFor("").noteBytes)
+}
+
+func sourceNoteBlocksWithBudget(notes string, noteBytes int) []sourceNoteBlock {
+	lineBytes := noteBytes / 4
 	var blocks []sourceNoteBlock
 	block := sourceNoteBlock{}
 	section := ""
@@ -67,7 +72,7 @@ func sourceNoteBlocks(notes string) []sourceNoteBlock {
 			// This is repeated context only. An unusually long heading is still
 			// included in full as source-line fragments below.
 			encoded, _ := json.Marshal(line)
-			if len(encoded) <= 1000 {
+			if len(encoded) <= lineBytes {
 				section = line
 			} else {
 				section = ""
@@ -76,7 +81,7 @@ func sourceNoteBlocks(notes string) []sourceNoteBlock {
 		}
 		remaining := line
 		for first := true; first || remaining != ""; first = false {
-			end := min(len(remaining), 1000)
+			end := min(len(remaining), lineBytes)
 			for end < len(remaining) && !utf8.RuneStart(remaining[end]) {
 				end--
 			}
@@ -84,7 +89,7 @@ func sourceNoteBlocks(notes string) []sourceNoteBlock {
 				fragment := sourceNoteLine{Line: lineID, Text: remaining[:end]}
 				candidate := sourceNoteBlock{Section: block.Section, Lines: append(append([]sourceNoteLine(nil), block.Lines...), fragment)}
 				encoded, _ := json.Marshal(candidate)
-				if len(encoded) <= 4000 {
+				if len(encoded) <= noteBytes {
 					block = candidate
 					break
 				}
@@ -105,37 +110,49 @@ func sourceNoteBlocks(notes string) []sourceNoteBlock {
 }
 
 func enhanceMeeting(ctx context.Context, v session.Session, generate func(context.Context, string, func(noteEnhancement)) (noteEnhancement, error), preview func(string)) (string, error) {
+	markdown, _, err := enhanceMeetingWithBudget(ctx, v, generate, meetingBudgetFor(""), preview)
+	return markdown, err
+}
+
+func enhanceMeetingWithBudget(ctx context.Context, v session.Session, generate func(context.Context, string, func(noteEnhancement)) (noteEnhancement, error), budget meetingBudget, preview func(string)) (string, []session.MeetingCitation, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	notes := ""
 	if v.Meeting != nil {
 		notes = v.Meeting.Notes
 	}
 	if strings.TrimSpace(notes) == "" {
-		return "", errors.New("write notes before enhancing them")
+		return "", nil, errors.New("write notes before enhancing them")
 	}
-	transcript := v
-	transcript.Meeting = nil
-	evidence := meetingEvidence(transcript)
-	if strings.TrimSpace(evidence) == "" {
-		return notes, nil
+	transcript := newMeetingTranscript(v)
+	if transcript.text == "" {
+		return notes, nil, nil
 	}
 	var committed noteEnhancement
+	var citations []session.MeetingCitation
 	seen := map[string]bool{}
-	parts := splitMeetingEvidence(evidence, meetingChunkBytes)
-	for _, block := range sourceNoteBlocks(notes) {
+	parts := meetingChunks(transcript.text, budget.chunkBytes)
+	matchers := make([]meetingQuoteMatcher, len(parts))
+	for i, part := range parts {
+		matchers[i] = transcript.matcher(part)
+	}
+	for _, block := range sourceNoteBlocksWithBudget(notes, budget.noteBytes) {
 		blockJSON, _ := json.Marshal(block)
 		allowed := map[int]bool{}
 		for _, line := range block.Lines {
 			allowed[line.Line] = true
 		}
-		for _, part := range parts {
+		for i, part := range parts {
 			if err := ctx.Err(); err != nil {
-				return "", err
+				return "", nil, err
 			}
-			prompt := "Original note lines (keep their wording and structure):\n" + string(blockJSON) + "\n\nTranscript evidence:\n" + part
+			match := matchers[i]
+			prompt := "Original note lines (keep their wording and structure):\n" + string(blockJSON) + "\n\nTranscript evidence:\n" + part.text
 			var onPartial func(noteEnhancement)
 			if preview != nil {
 				onPartial = func(result noteEnhancement) {
-					draft, _ := collectNoteEnhancement(committed, result, allowed, part, maps.Clone(seen), false)
+					draft, _, _ := collectNoteEnhancement(committed, result, allowed, match, maps.Clone(seen), false)
 					if len(draft.Additions)+len(draft.Extras) > 0 {
 						preview(renderEnhancedNotes(notes, draft.Additions, draft.Extras))
 					}
@@ -143,49 +160,68 @@ func enhanceMeeting(ctx context.Context, v session.Session, generate func(contex
 			}
 			result, err := generate(ctx, prompt, onPartial)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
-			committed, err = collectNoteEnhancement(committed, result, allowed, part, seen, true)
+			var verified []session.MeetingCitation
+			committed, verified, err = collectNoteEnhancement(committed, result, allowed, match, seen, true)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
+			citations = append(citations, verified...)
 		}
 	}
-	return renderEnhancedNotes(notes, committed.Additions, committed.Extras), nil
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	return renderEnhancedNotes(notes, committed.Additions, committed.Extras), citations, nil
 }
 
-func collectNoteEnhancement(notes, incoming noteEnhancement, allowed map[int]bool, transcript string, seen map[string]bool, requireEvidence bool) (noteEnhancement, error) {
-	hasEvidence := func(text, quote string) bool {
-		return strings.TrimSpace(text) != "" && strings.TrimSpace(quote) != "" && strings.Contains(transcript, quote)
-	}
+func collectNoteEnhancement(notes, incoming noteEnhancement, allowed map[int]bool, match meetingQuoteMatcher, seen map[string]bool, requireEvidence bool) (noteEnhancement, []session.MeetingCitation, error) {
+	var citations []session.MeetingCitation
+	verified := 0
 	key := func(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
 	for _, addition := range incoming.Additions {
-		if !allowed[addition.AfterLine] || !hasEvidence(addition.Text, addition.Evidence) {
+		if !allowed[addition.AfterLine] || strings.TrimSpace(addition.Text) == "" || strings.TrimSpace(addition.Evidence) == "" {
 			if requireEvidence {
-				return noteEnhancement{}, errors.New("the model returned a note addition without matching transcript evidence. Try again or choose another model")
+				return noteEnhancement{}, nil, errors.New("the model returned a note addition without matching transcript evidence. Try again or choose another model")
 			}
 			continue
 		}
+		citation, ok := match(addition.Text, addition.Evidence)
+		if !ok {
+			continue
+		}
+		verified++
 		identity := fmt.Sprintf("%d\x00%s", addition.AfterLine, key(addition.Text))
 		if !seen[identity] {
 			seen[identity] = true
 			notes.Additions = append(notes.Additions, addition)
+			citations = append(citations, citation)
 		}
 	}
 	for _, fact := range incoming.Extras {
-		if !hasEvidence(fact.Text, fact.Evidence) {
+		if strings.TrimSpace(fact.Text) == "" || strings.TrimSpace(fact.Evidence) == "" {
 			if requireEvidence {
-				return noteEnhancement{}, errors.New("the model returned a decision or action without matching transcript evidence. Try again or choose another model")
+				return noteEnhancement{}, nil, errors.New("the model returned a decision or action without matching transcript evidence. Try again or choose another model")
 			}
 			continue
 		}
+		citation, ok := match(fact.Text, fact.Evidence)
+		if !ok {
+			continue
+		}
+		verified++
 		identity := "extra\x00" + key(fact.Text)
 		if !seen[identity] {
 			seen[identity] = true
 			notes.Extras = append(notes.Extras, fact)
+			citations = append(citations, citation)
 		}
 	}
-	return notes, nil
+	if requireEvidence && verified == 0 && len(incoming.Additions)+len(incoming.Extras) > 0 {
+		return noteEnhancement{}, nil, errUnverifiedMeetingQuote
+	}
+	return notes, citations, nil
 }
 
 func renderEnhancedNotes(notes string, additions []noteAddition, extras []extraNoteFact) string {

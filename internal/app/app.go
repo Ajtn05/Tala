@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tala/internal/audio"
@@ -63,6 +64,7 @@ func (j Job) importTitle(sourceTitle string) string {
 
 type Live struct {
 	Active    bool       `json:"active"`
+	Paused    bool       `json:"paused,omitempty"`
 	State     string     `json:"state"`
 	Mode      audio.Mode `json:"mode"`
 	ModelID   string     `json:"modelId,omitempty"`
@@ -82,6 +84,7 @@ type Controller struct {
 	tensorMode      string
 	Model           models.Status
 	live            Live
+	livePaused      atomic.Bool
 	liveCancel      context.CancelFunc
 	liveDone        chan struct{}
 	jobs            []Job
@@ -225,6 +228,8 @@ func (c *Controller) Snapshot() any {
 		"meetingSummary":        meetingSummary,
 		"meetingProviders":      meetingProviders,
 		"meetingPromptDefaults": meetingPromptDefaults,
+		"meetingTemplates":      c.AllMeetingTemplates(),
+		"askRecipes":            BuiltinAskRecipes(),
 	}
 	if !c.headless && cleanupExecutable(c.Models.Exe) != "" {
 		snapshot["cleanupModel"] = models.CleanupModel()
@@ -319,20 +324,36 @@ func (c *Controller) SetMode(mode audio.Mode) error {
 func (c *Controller) Start() error { return c.StartWithModel("") }
 
 func (c *Controller) StartWithModel(id string) error {
-	return c.startWithModel(id, false)
+	return c.startWithModel(id, false, nil)
 }
 
 func (c *Controller) StartMeetingWithModel(id string) error {
-	return c.startWithModel(id, true)
+	return c.startWithModel(id, true, nil)
 }
 
-func (c *Controller) startWithModel(id string, meeting bool) error {
+func (c *Controller) StartWithOptions(id string, mode *audio.Mode) error {
+	return c.startWithModel(id, false, mode)
+}
+
+func (c *Controller) StartMeetingWithOptions(id string, mode *audio.Mode) error {
+	return c.startWithModel(id, true, mode)
+}
+
+func (c *Controller) CreateBlankMeeting(title, folder string) (session.Session, error) {
+	v, err := c.Store.CreateBlankMeeting(title, folder)
+	if err == nil {
+		c.Emit("sessions", nil)
+	}
+	return v, err
+}
+
+func (c *Controller) StartRecordingInSession(sessionID, modelID string, mode *audio.Mode) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ctx.Err() != nil {
 		return c.ctx.Err()
 	}
-	if c.summaryID != "" {
+	if (c.summaryID != "" && c.meetingTarget.Provider == "") || c.HasLocalAskActiveLocked() {
 		return errors.New("wait for meeting notes to finish or cancel generation before recording")
 	}
 	if c.live.Active {
@@ -341,17 +362,116 @@ func (c *Controller) startWithModel(id string, meeting bool) error {
 	if c.modelBusy && c.modelDownload.ID == "" {
 		return errors.New("wait for model verification to finish")
 	}
+	chosenMode := c.live.Mode
+	if mode != nil {
+		if *mode < 0 || *mode > 2 {
+			return errors.New("invalid audio source")
+		}
+		chosenMode = *mode
+	}
+	model, err := c.modelForRequestLocked(modelID, true)
+	if err != nil {
+		return err
+	}
+	v, err := c.Store.Get(sessionID)
+	if err != nil {
+		return err
+	}
+	if v.Status == "processing" {
+		return errors.New("wait for this transcription to finish before recording")
+	}
+	source := []string{"Microphone + System Audio", "Microphone", "System Audio"}[chosenMode]
+	offset := time.Duration(max(0.0, v.Duration) * float64(time.Second))
+	if err := c.Store.Update(v.ID, func(s *session.Session) error {
+		s.Status = "recording"
+		if s.Source == "" || s.Type == "meeting" || s.Type == "live" {
+			s.Source = source
+		}
+		s.ModelID = model.ID
+		return nil
+	}); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	c.livePaused.Store(false)
+	c.liveCancel = cancel
+	c.liveDone = make(chan struct{})
+	c.live = Live{Active: true, State: "loading", Mode: chosenMode, ModelID: model.ID, SessionID: v.ID, Started: time.Now()}
+	c.emitLocked("live", c.live)
+	c.emitLocked("sessions", nil)
+	go c.runLive(ctx, v.ID, c.live.Mode, model, offset, c.liveDone)
+	return nil
+}
+
+func (c *Controller) PauseRecording() error {
+	return c.setRecordingPaused(true)
+}
+
+func (c *Controller) ResumeRecording() error {
+	return c.setRecordingPaused(false)
+}
+
+func (c *Controller) setRecordingPaused(paused bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.live.Active || c.live.State == "stopping" {
+		return errors.New("no active recording")
+	}
+	c.livePaused.Store(paused)
+	if c.live.Paused != paused {
+		c.live.Paused = paused
+		c.emitLocked("live", c.live)
+	}
+	return nil
+}
+
+func (c *Controller) ListMicrophones() ([]audio.InputDevice, error) {
+	return audio.ListInputDevices()
+}
+
+func (c *Controller) ConfigureAudioSettings(audioDevice string, retainLiveAudio, skipCloudConfirm bool) error {
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
+	s := c.Models.Settings()
+	s.AudioDevice = strings.TrimSpace(audioDevice)
+	s.RetainLiveAudio = retainLiveAudio
+	s.SkipCloudConfirm = skipCloudConfirm
+	if err := c.Models.Save(s); err != nil {
+		return err
+	}
+	c.Emit("settings", s)
+	return nil
+}
+
+func (c *Controller) startWithModel(id string, meeting bool, modeOverride *audio.Mode) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx.Err() != nil {
+		return c.ctx.Err()
+	}
+	if (c.summaryID != "" && c.meetingTarget.Provider == "") || c.HasLocalAskActiveLocked() {
+		return errors.New("wait for meeting notes to finish or cancel generation before recording")
+	}
+	if c.live.Active {
+		return errors.New("a recording is already active")
+	}
+	if c.modelBusy && c.modelDownload.ID == "" {
+		return errors.New("wait for model verification to finish")
+	}
+	mode := c.live.Mode
+	if modeOverride != nil {
+		if *modeOverride < 0 || *modeOverride > 2 {
+			return errors.New("invalid audio source")
+		}
+		mode = *modeOverride
+	}
 	model, err := c.modelForRequestLocked(id, true)
 	if err != nil {
 		return err
 	}
-	mode := c.live.Mode
 	kind, title := "live", "Recording · "+time.Now().Format("Jan 2, 3:04 PM")
 	if meeting {
 		kind, title = "meeting", "Meeting · "+time.Now().Format("Jan 2, 3:04 PM")
-		if runtime.GOOS == "darwin" {
-			mode = audio.ModeBoth
-		}
 	}
 	source := []string{"Microphone + System Audio", "Microphone", "System Audio"}[mode]
 	v, e := c.Store.CreateWithModel(kind, title, source, model.ID)
@@ -359,12 +479,13 @@ func (c *Controller) startWithModel(id string, meeting bool) error {
 		return e
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
+	c.livePaused.Store(false)
 	c.liveCancel = cancel
 	c.liveDone = make(chan struct{})
 	c.live = Live{Active: true, State: "loading", Mode: mode, ModelID: model.ID, SessionID: v.ID, Started: time.Now()}
 	c.emitLocked("live", c.live)
 	c.emitLocked("sessions", nil)
-	go c.runLive(ctx, v.ID, c.live.Mode, model, c.liveDone)
+	go c.runLive(ctx, v.ID, c.live.Mode, model, 0, c.liveDone)
 	return nil
 }
 func (c *Controller) append(id string, seg transcriber.Segment) (session.Segment, error) {
@@ -374,8 +495,10 @@ func (c *Controller) append(id string, seg transcriber.Segment) (session.Segment
 	}
 	return v, e
 }
-func (c *Controller) runLive(ctx context.Context, id string, mode audio.Mode, model models.Status, done chan struct{}) {
+func (c *Controller) runLive(ctx context.Context, id string, mode audio.Mode, model models.Status, offset time.Duration, done chan struct{}) {
 	var duration time.Duration
+	var recAudio *liveAudioRecorder
+	settings := c.recognitionSettings()
 	c.engineMu.Lock()
 	err := c.ensureEngine(ctx, model, true)
 	c.engineMu.Unlock()
@@ -387,11 +510,28 @@ func (c *Controller) runLive(ctx context.Context, id string, mode audio.Mode, mo
 		c.live.State = "recording"
 		c.emitLocked("live", c.live)
 		c.mu.Unlock()
+		if settings.RetainLiveAudio && offset == 0 {
+			var recErr error
+			recAudio, recErr = newLiveAudioRecorder()
+			if recErr != nil {
+				log.Printf("retain live audio: %v", recErr)
+			}
+		}
 		review := c.startLiveReview(ctx, id, model)
 		input := func(capture context.Context, emit func(audio.Frame) error) error {
-			return audio.Capture(capture, mode, emit)
+			return audio.CaptureWithOptions(capture, audio.CaptureOptions{Mode: mode, MicrophoneDevice: settings.AudioDevice}, emit)
 		}
-		duration, err = recording.Run(ctx, input, func(decodeCtx context.Context, samples []float32) ([]transcriber.Segment, error) {
+		opts := recording.Options{
+			OnLevel: func(source string, level float32) {
+				c.Emit("audioLevel", map[string]any{"source": source, "level": level})
+			},
+			IsPaused: c.livePaused.Load,
+			Offset:   offset,
+		}
+		if recAudio != nil {
+			opts.OnPCM = recAudio.appendFrame
+		}
+		duration, err = recording.RunWithOptions(ctx, input, func(decodeCtx context.Context, samples []float32) ([]transcriber.Segment, error) {
 			c.engineMu.Lock()
 			defer c.engineMu.Unlock()
 			return c.decode(decodeCtx, model, samples, review != nil && !review.textOnly)
@@ -401,8 +541,22 @@ func (c *Controller) runLive(ctx context.Context, id string, mode audio.Mode, mo
 				review.offer(part.ID, seg, clip)
 			}
 			return err
-		})
+		}, opts)
 		review.close()
+	}
+	if recAudio != nil {
+		if err == nil {
+			if mediaPath, audioErr := recAudio.finish(c.ctx, filepath.Join(c.Store.Dir, "media", id)); audioErr != nil {
+				log.Printf("retain live audio: %v", audioErr)
+			} else if mediaPath != "" {
+				_ = c.Store.Update(id, func(s *session.Session) error {
+					s.MediaPath = mediaPath
+					return nil
+				})
+			}
+		} else {
+			recAudio.discard()
+		}
 	}
 	if err == nil {
 		err = c.saveRecordingText(id)
@@ -416,8 +570,10 @@ func (c *Controller) runLive(ctx context.Context, id string, mode audio.Mode, mo
 		err = errors.Join(err, finishErr)
 		status = "failed"
 	}
+	c.livePaused.Store(false)
 	c.mu.Lock()
 	c.live.Active = false
+	c.live.Paused = false
 	c.live.State = status
 	c.live.Review = ""
 	c.liveCancel = nil
@@ -704,7 +860,7 @@ func (c *Controller) worker() {
 		}
 		for {
 			c.mu.Lock()
-			if !c.modelScanDone || c.summaryID != "" || c.modelBusy && c.modelDownload.ID == "" {
+			if !c.modelScanDone || (c.summaryID != "" && c.meetingTarget.Provider == "") || c.HasLocalAskActiveLocked() || c.modelBusy && c.modelDownload.ID == "" {
 				c.mu.Unlock()
 				break
 			}

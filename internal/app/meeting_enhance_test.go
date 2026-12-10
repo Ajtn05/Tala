@@ -230,3 +230,19 @@ func TestEnhancedNotesCannotBeEditedDuringGeneration(t *testing.T) {
 		t.Fatalf("enhanced version was not independently editable: %+v %v", edited, err)
 	}
 }
+
+func TestOutlineEnhancementKeepsVerifiedFactsAndCitations(t *testing.T) {
+	v := session.Session{
+		Meeting:  &session.Meeting{Notes: "Launch date?"},
+		Segments: []session.Segment{{ID: "launch", Start: 9, Text: "We’re launching on Thursday."}},
+	}
+	markdown, citations, err := enhanceMeetingWithBudget(context.Background(), v, func(_ context.Context, _ string, _ func(noteEnhancement)) (noteEnhancement, error) {
+		return noteEnhancement{
+			Additions: []noteAddition{{AfterLine: 0, Text: "Thursday", Evidence: "WE'RE launching on Thursday."}},
+			Extras:    []extraNoteFact{{Text: "Wednesday", Evidence: "Launch is Wednesday."}},
+		}, nil
+	}, meetingBudgetFor("openai"), nil)
+	if err != nil || markdown != "Launch date?\n- Thursday" || len(citations) != 1 || citations[0].SegmentID != "launch" || citations[0].Start != 9 {
+		t.Fatalf("outline %q, citations %+v: %v", markdown, citations, err)
+	}
+}

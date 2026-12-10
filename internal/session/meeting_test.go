@@ -101,3 +101,72 @@ func TestEnhancedNotesEditsPreserveOriginalNotesAndGenerationProvenance(t *testi
 		t.Fatalf("editing incorrectly refreshed stale source evidence: %+v %v", edited, err)
 	}
 }
+
+func TestMeetingSummaryHistoryRestoresEvidenceAndFreshness(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	v, err := s.CreateBlankMeeting("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seg, err := s.Append(v.ID, Segment{Text: "Launch is Thursday.", Start: 12, End: 14})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err = s.Get(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	citation := MeetingCitation{Text: "Thursday launch", Quote: seg.Text, SegmentID: seg.ID, Start: seg.Start}
+	first, err := s.SaveMeetingSummaryWithDetails(v.ID, "First", "local", MeetingFingerprint(v), "standup", " Project\nlaunch ", []MeetingCitation{citation})
+	if err != nil || first.SummaryStale || first.SuggestedTitle != "Project launch" {
+		t.Fatalf("first summary %+v: %v", first, err)
+	}
+	v, err = s.Get(v.ID)
+	if err != nil || v.Title != "Project launch" {
+		t.Fatalf("automatic title %+v: %v", v, err)
+	}
+	if _, err := s.SaveMeetingNotes(v.ID, "A new note"); err != nil {
+		t.Fatal(err)
+	}
+	v, err = s.Get(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.SaveMeetingSummaryWithDetails(v.ID, "Second", "cloud", MeetingFingerprint(v), "topic-refined", "Another title", nil)
+	if err != nil || second.SummaryStale || len(second.History) != 1 {
+		t.Fatalf("second summary %+v: %v", second, err)
+	}
+	reopened := &Store{Dir: s.Dir}
+	restored, err := reopened.RevertMeetingSummary(v.ID, 0)
+	if err != nil || restored.Summary != "First" || restored.SummaryModel != "local" || restored.TemplateID != "standup" ||
+		!restored.SummaryUpdated.Equal(first.SummaryUpdated) || len(restored.Evidence) != 1 || restored.Evidence[0] != citation ||
+		!restored.SummaryStale || restored.Revision != second.Revision+1 || len(restored.History) != 1 || restored.History[0].Summary != "Second" {
+		t.Fatalf("restored summary %+v: %v", restored, err)
+	}
+	redone, err := reopened.RevertMeetingSummary(v.ID, 0)
+	if err != nil || redone.Summary != "Second" || redone.SummaryStale {
+		t.Fatalf("redone summary %+v: %v", redone, err)
+	}
+	got, err := reopened.Get(v.ID)
+	if err != nil || got.Title != "Project launch" || got.Meeting.Notes != "A new note" {
+		t.Fatalf("session after revert %+v: %v", got, err)
+	}
+}
+
+func TestMeetingSummaryHistoryCapsAndRejectsInvalidIndices(t *testing.T) {
+	s, v := sample(t)
+	for _, text := range []string{"one", "two", "three", "four", "five", "six", "seven"} {
+		if _, err := s.SaveMeetingSummary(v.ID, text, "model", MeetingFingerprint(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, index := range []int{-1, 5} {
+		if _, err := s.RevertMeetingSummary(v.ID, index); err == nil {
+			t.Fatalf("accepted history index %d", index)
+		}
+	}
+	got, err := s.RevertMeetingSummary(v.ID, 4)
+	if err != nil || got.Summary != "two" || len(got.History) != 5 || got.History[0].Summary != "seven" || got.History[4].Summary != "three" {
+		t.Fatalf("version cap and order %+v: %v", got, err)
+	}
+}

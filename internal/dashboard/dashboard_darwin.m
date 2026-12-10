@@ -95,6 +95,8 @@ static void sendEvent(NSString *type,id data) {
 }
 - (void)quitTala:(id)sender {if(self.quitting)return;self.quitting=YES;goDashboardMessage("{\"id\":-1,\"action\":\"quit\"}");}
 - (void)showDashboard:(id)sender {dashboardShow();}
+- (void)newMeetingNote:(id)sender {request(@"createMeetingNote",nil);dashboardShow();}
+- (void)startMeeting:(id)sender {request(@"startMeeting",nil);dashboardShow();}
 - (void)startRecording:(id)sender {request(@"start",nil);}
 - (void)stopRecording:(id)sender {request(@"stop",nil);}
 - (void)setSource:(NSMenuItem *)sender {request(@"mode",@(sender.tag));}
@@ -134,6 +136,8 @@ void dashboardMenuBar(int enabled,int active,int mode) {dispatch_async(dispatch_
  NSMenu *menu=[NSMenu new];menu.autoenablesItems=NO;
  NSMenuItem *(^item)(NSString *,SEL)=^NSMenuItem *(NSString *title,SEL action){NSMenuItem *entry=[menu addItemWithTitle:title action:action keyEquivalent:@""];entry.target=host;return entry;};
  item(@"Open Tala",@selector(showDashboard:));[menu addItem:NSMenuItem.separatorItem];
+ item(@"New Meeting Note",@selector(newMeetingNote:));
+ item(@"Start Meeting Recording",@selector(startMeeting:)).enabled=!active;
  item(@"Start Recording",@selector(startRecording:)).enabled=!active;
  item(@"Stop Recording",@selector(stopRecording:)).enabled=active;
  NSArray *sources=@[@"Microphone + System Audio",@"Microphone",@"System Audio"];
@@ -155,7 +159,7 @@ void dashboardInit(const char *html) {
  WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];configuration.websiteDataStore=[WKWebsiteDataStore nonPersistentDataStore];
  [configuration.userContentController addScriptMessageHandler:host name:@"tala"];
  injectDashboardPreferences(configuration.userContentController);
- NSRect dashboardFrame=NSMakeRect(0,0,820,600);
+ NSRect dashboardFrame=NSMakeRect(0,0,980,680);
  host.web=[[TalaWebView alloc]initWithFrame:dashboardFrame configuration:configuration];host.web.UIDelegate=host;host.web.navigationDelegate=host;
  [host.web registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
  host.window=[[NSWindow alloc]initWithContentRect:dashboardFrame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
@@ -197,10 +201,43 @@ void dashboardPickFiles(int mode){dispatch_async(dispatch_get_main_queue(),^{
   sendEvent(mode==1?@"modelFile":mode==2?@"cookiesFile":@"files",paths);
  }}];
 });}
-static void copyText(const char *text,NSString *message){NSString *s=[NSString stringWithUTF8String:text];dispatch_async(dispatch_get_main_queue(),^{[NSPasteboard.generalPasteboard clearContents];[NSPasteboard.generalPasteboard setString:s forType:NSPasteboardTypeString];sendEvent(@"toast",message);});}
-void dashboardCopy(const char *text){copyText(text,@"Transcript copied");}
-void dashboardCopyURL(const char *text){copyText(text,@"Sign-in URL copied");}
-void dashboardSave(const char *name,const char *text){NSString *n=[NSString stringWithUTF8String:name],*s=[NSString stringWithUTF8String:text];dispatch_async(dispatch_get_main_queue(),^{NSSavePanel *panel=[NSSavePanel savePanel];panel.nameFieldStringValue=n;[panel beginSheetModalForWindow:host.window completionHandler:^(NSModalResponse result){if(result==NSModalResponseOK){NSError *error=nil;[s writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error];sendEvent(error?@"error":@"toast",error?error.localizedDescription:@"Transcript exported");}}];});}
+static void copyToPasteboard(NSString *plain,NSString *html,NSString *toast) {
+ dispatch_async(dispatch_get_main_queue(),^{
+  NSPasteboardItem *item=[[[NSPasteboardItem alloc] init] autorelease];
+  [item setString:plain forType:NSPasteboardTypeString];
+  if(html)[item setData:[html dataUsingEncoding:NSUTF8StringEncoding] forType:NSPasteboardTypeHTML];
+  NSPasteboard *board=NSPasteboard.generalPasteboard;
+  [board clearContents];
+  if([board writeObjects:@[item]])sendEvent(@"toast",toast);
+  else sendEvent(@"error",@"Could not copy to the clipboard.");
+ });
+}
+void dashboardCopyWithToast(const char *text,const char *toast) {
+ copyToPasteboard([NSString stringWithUTF8String:text],nil,[NSString stringWithUTF8String:toast]);
+}
+void dashboardCopy(const char *text){dashboardCopyWithToast(text,"Transcript copied");}
+void dashboardCopyURL(const char *text){dashboardCopyWithToast(text,"Sign-in URL copied");}
+void dashboardCopyRich(const char *html,const char *plain,const char *toast) {
+ NSString *document=[NSString stringWithUTF8String:html];
+ NSString *prefix=@"(?is)^\\s*(?:<!--.*?-->\\s*)*(?:<!doctype\\s+html\\b|<html\\b)";
+ if([document rangeOfString:prefix options:NSRegularExpressionSearch].location==NSNotFound)
+  document=[NSString stringWithFormat:@"<!doctype html><html><head><meta charset=\"utf-8\"></head><body>%@</body></html>",document];
+ copyToPasteboard([NSString stringWithUTF8String:plain],document,[NSString stringWithUTF8String:toast]);
+}
+void dashboardSaveWithToast(const char *name,const char *text,const char *toast) {
+ NSString *filename=[NSString stringWithUTF8String:name],*contents=[NSString stringWithUTF8String:text],*message=[NSString stringWithUTF8String:toast];
+ dispatch_async(dispatch_get_main_queue(),^{
+  NSSavePanel *panel=[NSSavePanel savePanel];
+  panel.nameFieldStringValue=filename;
+  [panel beginSheetModalForWindow:host.window completionHandler:^(NSModalResponse result){
+   if(result!=NSModalResponseOK)return;
+   NSError *error=nil;
+   if([contents writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error])sendEvent(@"toast",message);
+   else sendEvent(@"error",error.localizedDescription);
+  }];
+ });
+}
+void dashboardSave(const char *name,const char *text){dashboardSaveWithToast(name,text,"Transcript exported");}
 void dashboardTop(int enabled){dispatch_async(dispatch_get_main_queue(),^{host.window.level=enabled?NSFloatingWindowLevel:NSNormalWindowLevel;});}
 void dashboardPlay(const char *path,double seconds){NSString *p=[NSString stringWithUTF8String:path];dispatch_async(dispatch_get_main_queue(),^{if(!host.playerWindow){host.playerWindow=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,640,360) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];host.playerWindow.title=@"Review media";host.playerWindow.releasedWhenClosed=NO;host.player=[[AVPlayerView alloc]initWithFrame:NSMakeRect(0,0,640,360)];host.player.controlsStyle=AVPlayerViewControlsStyleFloating;host.playerWindow.contentView=host.player;[host.playerWindow center];}
  if(![host.playingPath isEqual:p]){[host.player.player pause];host.player.player=[AVPlayer playerWithURL:[NSURL fileURLWithPath:p]];host.playingPath=p;}

@@ -5,16 +5,383 @@ const { join } = require("node:path");
 const vm = require("node:vm");
 const markdown = readFileSync(join(__dirname, "../assets/markdown-it.umd.min.js"), "utf8");
 
+const moduleOrder = [
+  "00-core.js", "10-home.js", "20-import-queue.js", "30-history.js",
+  "40-session.js", "50-notebook.js", "60-transcript.js", "70-settings.js", "99-main.js",
+];
+const scripts = moduleOrder.map((name) => readFileSync(join(__dirname, "../assets/js", name), "utf8"));
+
 // Exercise the production event handlers without a browser-specific File.path.
 // Native pasteboard resolution is mocked at the bridge boundary.
 function harness({ deferActions = [], snapshot: overrides = {}, results = {}, preferences = {}, confirm = () => true, alert = () => {}, simulateDialog = false } = {}) {
-  const nodes = new Map(), listeners = new Map(), requests = [];
-  function element(selector) {
-    if (!nodes.has(selector)) nodes.set(selector, {
-      innerHTML: "", textContent: "", hidden: false, value: "",
-      style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-      setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {}, querySelectorAll() { return []; },
+  const nodes = new Map(), listeners = new Map(), requests = [], timers = new Map();
+  let timerSeq = 0;
+
+  function makeClassList(owner) {
+    const set = new Set();
+    const sync = () => { owner._className = [...set].join(" "); };
+    return {
+      _set: set,
+      add(...names) { for (const n of names) if (n) set.add(n); sync(); },
+      remove(...names) { for (const n of names) set.delete(n); sync(); },
+      toggle(name, force) {
+        const has = set.has(name);
+        const next = force === undefined ? !has : !!force;
+        if (next) set.add(name); else set.delete(name);
+        sync();
+        return next;
+      },
+      contains: (name) => set.has(name),
+      _reset(str) {
+        set.clear();
+        for (const n of String(str || "").split(/\s+/).filter(Boolean)) set.add(n);
+        owner._className = [...set].join(" ");
+      },
+    };
+  }
+
+  function makeStyle() {
+    return {
+      setProperty(name, value) { this[name] = value; },
+      getPropertyValue(name) { return this[name] || ""; },
+    };
+  }
+
+  function parseSelector(sel) {
+    const parts = sel.trim().split(/\s+/);
+    const tail = parts.pop();
+    const ancestor = parts.length ? parts.join(" ") : null;
+    const mId = /#([\w-]+)/.exec(tail);
+    const classes = [...tail.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+    const attrs = [...tail.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)].map((m) => ({ name: m[1], value: m[2] }));
+    const cleaned = tail.replace(/#[\w-]+/g, "").replace(/\.[\w-]+/g, "").replace(/\[[^\]]+\]/g, "");
+    const tag = cleaned && cleaned !== "*" ? cleaned.toLowerCase() : null;
+    return { ancestor, tag, id: mId?.[1] || null, classes, attrs };
+  }
+
+  function matchesSimple(node, parsed) {
+    if (!node || node.nodeType === 3 || node.nodeType === 11) return false;
+    if (parsed.tag && node.tagName?.toLowerCase() !== parsed.tag) return false;
+    if (parsed.id && node.id !== parsed.id) return false;
+    for (const c of parsed.classes) {
+      if (!node.classList?.contains(c)) return false;
+    }
+    for (const a of parsed.attrs) {
+      if (a.name.startsWith("data-")) {
+        const camel = a.name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        const has = Object.hasOwn(node.dataset || {}, camel) || node._attrs?.has(a.name);
+        if (!has) return false;
+        const actual = node.dataset?.[camel] ?? node._attrs?.get(a.name);
+        if (a.value !== undefined && actual !== a.value) return false;
+      } else {
+        const actual = a.name in node ? node[a.name] : node._attrs?.get(a.name);
+        const has = node._attrs?.has(a.name) || (actual !== undefined && actual !== false && actual !== null && actual !== "");
+        if (!has) return false;
+        if (a.value !== undefined && String(actual) !== a.value) return false;
+      }
+    }
+    return true;
+  }
+
+  function matchesSelector(node, selector) {
+    const parsed = parseSelector(selector);
+    if (!matchesSimple(node, parsed)) return false;
+    if (!parsed.ancestor) return true;
+    const ancParsed = parseSelector(parsed.ancestor);
+    let p = node.parentNode;
+    while (p) {
+      if (matchesSimple(p, ancParsed)) return true;
+      p = p.parentNode;
+    }
+    return false;
+  }
+
+  function walkDescendants(root, visitor) {
+    for (const child of [...(root.childNodes || [])]) {
+      visitor(child);
+      walkDescendants(child, visitor);
+    }
+  }
+
+  function parseHTMLInto(parent, html) {
+    parent.childNodes.length = 0;
+    const stack = [parent];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
+    const voidTags = new Set(["input", "br", "hr", "img", "meta", "link"]);
+    let match;
+    while ((match = tokenRe.exec(String(html || "")))) {
+      const top = stack[stack.length - 1];
+      if (match[4] !== undefined) {
+        if (match[4]) top.append(createTextNode(match[4].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'")));
+        continue;
+      }
+      const closing = match[1] === "/", tag = match[2].toLowerCase(), rawAttrs = match[3];
+      if (closing) {
+        for (let i = stack.length - 1; i >= 1; i--) {
+          if (stack[i].tagName === tag) { stack.length = i; break; }
+        }
+        continue;
+      }
+      const child = createDOMElement(tag);
+      for (const attr of rawAttrs.matchAll(/([a-zA-Z0-9:-]+)(?:="([^"]*)")?/g)) {
+        child.setAttribute(attr[1], attr[2] ?? "");
+      }
+      top.append(child);
+      if (!voidTags.has(tag) && !rawAttrs.trim().endsWith("/")) stack.push(child);
+    }
+  }
+
+  function createTextNode(value) {
+    return {
+      nodeType: 3,
+      parentNode: null,
+      get nodeValue() { return this._text; },
+      set nodeValue(v) { this._text = String(v ?? ""); },
+      get textContent() { return this._text; },
+      set textContent(v) { this._text = String(v ?? ""); },
+      _text: String(value ?? ""),
+      replaceWith(...items) {
+        const parent = this.parentNode;
+        if (!parent) return;
+        const idx = parent.childNodes.indexOf(this);
+        if (idx < 0) return;
+        const expanded = [];
+        for (const item of items) {
+          if (item.nodeType === 11) expanded.push(...item.childNodes.splice(0));
+          else expanded.push(item);
+        }
+        for (const item of expanded) {
+          if (item.parentNode) item.remove?.();
+          item.parentNode = parent;
+        }
+        parent.childNodes.splice(idx, 1, ...expanded);
+        this.parentNode = null;
+      },
+      remove() {
+        const parent = this.parentNode;
+        if (!parent) return;
+        const idx = parent.childNodes.indexOf(this);
+        if (idx >= 0) parent.childNodes.splice(idx, 1);
+        this.parentNode = null;
+      },
+    };
+  }
+
+  function createFragment() {
+    const frag = {
+      nodeType: 11,
+      childNodes: [],
+      append(...items) {
+        for (const raw of items) {
+          const item = typeof raw === "string" ? createTextNode(raw) : raw;
+          if (item.nodeType === 11) {
+            this.append(...item.childNodes.splice(0));
+            continue;
+          }
+          if (item.parentNode) item.remove?.();
+          item.parentNode = frag;
+          frag.childNodes.push(item);
+        }
+      },
+    };
+    return frag;
+  }
+
+  function attachDOMMethods(node, { virtualHTML = false } = {}) {
+    node.childNodes = node.childNodes || [];
+    node.dataset = node.dataset || {};
+    node._attrs = node._attrs || new Map();
+    node.style = node.style || makeStyle();
+    node.classList = node.classList || makeClassList(node);
+    node.setAttribute = function (name, value) {
+      const str = String(value ?? "");
+      this._attrs.set(name, str);
+      if (name === "id") this.id = str;
+      else if (name === "class") this.classList._reset(str);
+      else if (name.startsWith("data-")) {
+        const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = str;
+      } else if (name === "disabled") this.disabled = true;
+      else if (name === "checked") this.checked = true;
+      else if (name === "hidden") this.hidden = true;
+    };
+    node.getAttribute = function (name) {
+      if (name === "id") return this.id ?? null;
+      if (name === "class") return this._className ?? null;
+      if (name.startsWith("data-")) {
+        const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        return Object.hasOwn(this.dataset, camel) ? this.dataset[camel] : null;
+      }
+      return this._attrs.has(name) ? this._attrs.get(name) : null;
+    };
+    node.removeAttribute = function (name) {
+      this._attrs.delete(name);
+      if (name === "disabled") this.disabled = false;
+      else if (name === "checked") this.checked = false;
+      else if (name === "hidden") this.hidden = false;
+    };
+    node.matches = function (sel) { return matchesSelector(this, sel); };
+    node.closest = function (sel) {
+      let cur = this;
+      while (cur) {
+        if (matchesSelector(cur, sel)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+    node.contains = function (other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    };
+    node.append = function (...items) {
+      for (const raw of items) {
+        const item = typeof raw === "string" ? createTextNode(raw) : raw;
+        if (item.nodeType === 11) {
+          this.append(...item.childNodes.splice(0));
+          continue;
+        }
+        if (item.parentNode) item.remove?.();
+        item.parentNode = this;
+        this.childNodes.push(item);
+      }
+    };
+    node.insertBefore = function (item, ref) {
+      if (item.parentNode) item.remove?.();
+      item.parentNode = this;
+      if (!ref) { this.childNodes.push(item); return item; }
+      const idx = this.childNodes.indexOf(ref);
+      if (idx < 0) this.childNodes.push(item);
+      else this.childNodes.splice(idx, 0, item);
+      return item;
+    };
+    node.remove = function () {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const idx = parent.childNodes.indexOf(this);
+      if (idx >= 0) parent.childNodes.splice(idx, 1);
+      this.parentNode = null;
+    };
+    node.replaceWith = function (...items) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const idx = parent.childNodes.indexOf(this);
+      if (idx < 0) return;
+      const expanded = [];
+      for (const item of items) {
+        const resolved = typeof item === "string" ? createTextNode(item) : item;
+        if (resolved.nodeType === 11) expanded.push(...resolved.childNodes.splice(0));
+        else expanded.push(resolved);
+      }
+      for (const item of expanded) {
+        if (item.parentNode) item.remove?.();
+        item.parentNode = parent;
+      }
+      parent.childNodes.splice(idx, 1, ...expanded);
+      this.parentNode = null;
+    };
+    node.normalize = function () {
+      for (let i = 0; i < this.childNodes.length; i++) {
+        const cur = this.childNodes[i];
+        if (cur.nodeType === 3) {
+          while (i + 1 < this.childNodes.length && this.childNodes[i + 1].nodeType === 3) {
+            cur._text += this.childNodes[i + 1]._text;
+            this.childNodes[i + 1].parentNode = null;
+            this.childNodes.splice(i + 1, 1);
+          }
+          if (!cur._text) {
+            cur.parentNode = null;
+            this.childNodes.splice(i, 1);
+            i--;
+          }
+        } else {
+          cur.normalize?.();
+        }
+      }
+    };
+    node.querySelectorAll = function (sel) {
+      const found = [];
+      walkDescendants(this, (child) => {
+        if (matchesSelector(child, sel)) found.push(child);
+      });
+      if (!found.length && virtualHTML && this._innerHTML) {
+        const attr = /^\[([a-z0-9-]+)(?:="([^"]*)")?\]$/i.exec(sel.trim());
+        if (attr) {
+          const seen = new Set();
+          const attrRe = new RegExp(`${attr[1]}="([^"]*)"`, "g");
+          for (const m of this._innerHTML.matchAll(attrRe)) {
+            if (attr[2] !== undefined && m[1] !== attr[2]) continue;
+            const itemSel = `[${attr[1]}="${m[1]}"]`;
+            if (seen.has(itemSel)) continue;
+            seen.add(itemSel);
+            const target = element(itemSel);
+            const camel = attr[1].startsWith("data-") ? attr[1].slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase()) : null;
+            if (camel) target.dataset[camel] = m[1];
+            target.setAttribute(attr[1], m[1]);
+            found.push(target);
+          }
+        }
+      }
+      return found;
+    };
+    node.querySelector = function (sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    };
+    node.click = function () { this.onclick?.({ currentTarget: this, target: this, preventDefault() {} }); };
+    node.setSelectionRange = function (s, e) { this.selectionStart = s; this.selectionEnd = e; };
+    node.focus = node.focus || (() => { document.activeElement = node; });
+    node.scrollIntoView = node.scrollIntoView || (() => {});
+    Object.defineProperty(node, "children", {
+      configurable: true,
+      get() { return this.childNodes.filter((c) => c.nodeType !== 3); },
     });
+    if (!virtualHTML) {
+      Object.defineProperty(node, "innerHTML", {
+        configurable: true,
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v ?? ""); parseHTMLInto(this, this._html); },
+      });
+      Object.defineProperty(node, "textContent", {
+        configurable: true,
+        get() { return this.childNodes.map((c) => c.textContent).join(""); },
+        set(v) {
+          this.childNodes.length = 0;
+          const str = String(v ?? "");
+          if (str) this.append(createTextNode(str));
+        },
+      });
+      Object.defineProperty(node, "className", {
+        configurable: true,
+        get() { return this._className || ""; },
+        set(v) { this.classList._reset(v); },
+      });
+    }
+    return node;
+  }
+
+  function createDOMElement(tag) {
+    return attachDOMMethods({ nodeType: 1, tagName: tag.toLowerCase(), id: "", parentNode: null, value: "", disabled: false, hidden: false });
+  }
+
+  function element(selector) {
+    if (!nodes.has(selector)) {
+      const el = attachDOMMethods({
+        _innerHTML: "", textContent: "", hidden: false, value: "", disabled: false, checked: false,
+        get innerHTML() { return this._innerHTML; },
+        set innerHTML(v) {
+          this._innerHTML = String(v ?? "");
+          if (selector === "#content") {
+            const tr = nodes.get("#transcript");
+            if (tr) tr.childNodes.length = 0;
+          }
+          if (selector === "#transcript") this.childNodes.length = 0;
+        },
+      }, { virtualHTML: true });
+      nodes.set(selector, el);
+    }
     return nodes.get(selector);
   }
   const ready = { ready: true, missing: [] };
@@ -22,8 +389,47 @@ function harness({ deferActions = [], snapshot: overrides = {}, results = {}, pr
     model: { state: "reused", path: "/model.bin" }, settings: { language: "auto" },
     dependencies: { tools: {}, file: ready, url: ready }, ...overrides };
   const window = { talaPreferences: preferences, addEventListener() {}, getSelection() { return ""; }, confirm, alert };
-  const document = { querySelector: element, querySelectorAll() { return []; },
-    body: element("body"), documentElement: element("html"), addEventListener(name, callback) { listeners.set(name, callback); } };
+  const document = {
+    activeElement: null,
+    createElement: createDOMElement,
+    createTextNode,
+    createDocumentFragment: createFragment,
+    querySelector(selector) {
+      if (selector === ".segment textarea" || /^\.segment\[data-id="[^"]+"\] textarea$/.test(selector) || /^#transcript \[data-id="[^"]+"\]$/.test(selector)) {
+        const transcript = nodes.get("#transcript");
+        return transcript ? transcript.querySelector(selector.replace(/^#transcript\s+/, "")) : null;
+      }
+      if (selector === "#session-title input") {
+        const title = nodes.get("#session-title");
+        return title?._innerHTML.includes("<input") ? element(selector) : null;
+      }
+      if (selector === "#notebook-session-actions[open]") {
+        const actions = nodes.get("#notebook-session-actions");
+        return actions?.open ? actions : null;
+      }
+      if (selector === "#recording-model") {
+        const host = nodes.get("#home-recording");
+        return host?._innerHTML.includes('id="recording-model"') ? element(selector) : null;
+      }
+      if (selector === "#open-model") {
+        const host = nodes.get("#home-model-notice");
+        return host?._innerHTML.includes('id="open-model"') ? element(selector) : null;
+      }
+      if (selector === ".transcript-page" || selector === ".session-page") return element(selector);
+      return element(selector);
+    },
+    querySelectorAll(sel) {
+      if (sel === "[data-nav]") {
+        return ["new", "history", "queue", "settings"].map((id) => {
+          const btn = element(`[data-nav="${id}"]`);
+          btn.dataset.nav = id;
+          return btn;
+        });
+      }
+      return [];
+    },
+    body: element("body"), documentElement: element("html"), addEventListener(name, callback) { listeners.set(name, callback); },
+  };
   if (simulateDialog) {
     const dialog = element("#walkthrough");
     dialog.open = false;
@@ -40,14 +446,30 @@ function harness({ deferActions = [], snapshot: overrides = {}, results = {}, pr
     if (request.action === "clearQueue") snapshot.jobs = [];
     const result = Object.hasOwn(results, request.action) ? (typeof results[request.action] === "function" ? results[request.action](request.data) : results[request.action]) : request.action === "snapshot" ? snapshot
       : request.action === "dependencies" ? snapshot.dependencies
+      : request.action === "listMicrophones" ? []
+      : request.action === "searchRich" ? null
+      : request.action === "createMeetingNote" ? { id: "blank-meeting", title: "Untitled meeting", type: "meeting", status: "draft", created: "2026-12-01T00:00:00Z", segments: [], meeting: {} }
+      : request.action === "updateSessionMeta" ? { id: request.data?.id, ...(request.data || {}) }
+      : request.action === "audioSettings" ? { ...snapshot.settings, ...(request.data || {}) }
       : request.action === "probe" ? { duration: 11, format: "mp3" }
       : request.action === "metadata" ? { url: request.data, title: "Lecture", duration: 125 } : null;
     queueMicrotask(() => window.receive({ type: "reply", data: { id: request.id, result } }));
   } } } };
-  const context = vm.createContext({ URL, window, document, setInterval() {}, setTimeout() {}, clearTimeout() {} });
+  const context = vm.createContext({
+    URL, window, document,
+    setInterval() {},
+    setTimeout(fn, delay = 0) { const id = ++timerSeq; timers.set(id, { fn, delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  });
   vm.runInContext(markdown, context);
-  vm.runInContext(readFileSync(join(__dirname, "../assets/app.js"), "utf8"), context);
-  return { context, window, listeners, requests, element };
+  for (const script of scripts) vm.runInContext(script, context);
+  async function runTimers() {
+    const entries = [...timers.entries()];
+    timers.clear();
+    for (const [, entry] of entries) await entry.fn();
+    await flush();
+  }
+  return { context, window, document, listeners, requests, element, runTimers };
 }
 const flush = () => new Promise(setImmediate);
 
@@ -231,32 +653,31 @@ test("home previews recent sessions and active jobs with the full lists still re
   assert.match(h.element("#history-results").innerHTML, /Session 7/);
 });
 
-test("home opens one workflow at a time and keeps the import draft", async () => {
+test("home shows recording options directly, toggles import cleanly, and keeps the import draft", async () => {
   const h = harness();
   await flush();
   const recording = h.element("#home-recording");
   const importing = h.element("#home-import");
-  assert.equal(recording.hidden, true);
+  assert.equal(recording.hidden, false);
   assert.equal(importing.hidden, true);
 
   h.element("#show-import").onclick();
   assert.equal(importing.hidden, false);
   typeURL(h, "https://example.org/lecture");
-  h.element("#show-recording").onclick();
-  assert.equal(importing.hidden, true);
-  assert.equal(recording.hidden, false);
   assert.equal(h.requests.some(({ action }) => action === "start" || action === "startMeeting"), false);
 
   h.element("#show-import").onclick();
-  assert.equal(recording.hidden, true);
+  assert.equal(importing.hidden, true);
+  h.element("#show-import").onclick();
   assert.equal(importing.hidden, false);
   assert.equal(h.element("#media-url").value, "https://example.org/lecture");
-  h.element("#show-import").onclick();
-  assert.equal(importing.hidden, true);
 
+  let focused = false;
+  h.element("#audio-source").focus = () => { focused = true; };
   h.window.receive({ type: "chooseRecordingModel" });
+  assert.equal(vm.runInContext("view", h.context), "new");
   assert.equal(recording.hidden, false);
-  assert.equal(importing.hidden, true);
+  assert.equal(focused, true);
 });
 
 test("missing snapshot lists leave the fresh dashboard and queue usable", async () => {
@@ -1038,7 +1459,7 @@ test("meeting notes preserve a local draft through native updates and navigation
   vm.runInContext('navigate("history")', h.context);
   showMeeting(h, "meeting", { notes: "Saved note" });
   assert.equal(h.element("#meeting-notes").value, "My unsaved note");
-  assert.match(h.element("#meeting-notes-status").textContent, /Unsaved changes/);
+  assert.equal(h.element("#meeting-notes-status").textContent, "Saving…");
   const savedDraft = h.requests.findLast(r => r.action === "preference" && r.data.key === "meetingDrafts");
   assert.equal(JSON.parse(savedDraft.data.value).meeting, "My unsaved note");
 });
@@ -1048,15 +1469,18 @@ test("meeting drafts restore after reopening and save failures keep them editabl
   await flush();
   showMeeting(h, "meeting", { notes: "Saved" });
   assert.equal(h.element("#meeting-notes").value, "Restored draft");
-  const saving = h.element("#save-meeting-notes").onclick();
+  const saving = h.element("#meeting-notes").onkeydown({ metaKey: true, key: "Enter", preventDefault() {} });
   const request = h.requests.at(-1);
   assert.equal(request.action, "saveMeetingNotes");
   assert.equal(request.data.notes, "Restored draft");
   h.window.receive({ type: "reply", data: { id: request.id, error: "Disk is full" } });
   await saving;
-  assert.match(h.element("#error span").textContent, /Disk is full/);
-  assert.equal(h.element("#save-meeting-notes").disabled, false);
+  assert.equal(h.element("#meeting-notes-status").textContent, "Disk is full");
+  assert.equal(h.element("#retry-save-notes").hidden, false);
+  assert.equal(h.element("#retry-save-notes").disabled, false);
   assert.equal(vm.runInContext('meetingDrafts.get("meeting")', h.context), "Restored draft");
+  h.element("#retry-save-notes").onclick();
+  assert.equal(h.requests.filter((r) => r.action === "saveMeetingNotes").length, 2);
 });
 
 test("saving notes never clears text entered while the save is in flight", async () => {
@@ -1064,14 +1488,14 @@ test("saving notes never clears text entered while the save is in flight", async
   await flush();
   showMeeting(h);
   h.element("#meeting-notes").oninput({ target: { value: "First draft" } });
-  const saving = h.element("#save-meeting-notes").onclick();
+  const saving = h.element("#meeting-notes").onkeydown({ metaKey: true, key: "Enter", preventDefault() {} });
   const request = h.requests.at(-1);
   h.element("#meeting-notes").oninput({ target: { value: "Newer draft" } });
   h.window.receive({ type: "reply", data: { id: request.id, result: { notes: "First draft" } } });
   await saving;
   assert.equal(vm.runInContext('selected.meeting.notes', h.context), "First draft");
   assert.equal(vm.runInContext('meetingDrafts.get("meeting")', h.context), "Newer draft");
-  assert.match(h.element("#meeting-notes-status").textContent, /Unsaved changes/);
+  assert.equal(h.element("#meeting-notes-status").textContent, "Saving…");
 });
 
 test("summary saves notes first, prevents duplicates, and does not update a different session", async () => {
@@ -1145,7 +1569,7 @@ test("meeting model setup downloads the summary model and stale summaries ask fo
 });
 
 
-test("background transcript capture never scrolls the notes page and only follows an open drawer", async () => {
+test("background transcript capture never scrolls notes mode and only follows an open transcript", async () => {
   const h = harness();
   await flush();
   showMeeting(h);
@@ -1164,8 +1588,8 @@ test("background transcript capture never scrolls the notes page and only follow
   vm.runInContext('document.activeElement = null', h.context);
   h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "next-line", text: "More discussion", start: 2 } });
   assert.equal(h.element("#transcript-scroll").scrollTop, 10);
-  h.element("#toggle-transcript").onclick();
-  h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "visible-line", text: "Drawer follows", start: 3 } });
+  h.element("#open-split-view").onclick();
+  h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "visible-line", text: "Split view follows", start: 3 } });
   assert.equal(h.element("#transcript-scroll").scrollTop, 700);
   assert.equal(h.element("#content").scrollTop, 25);
   vm.runInContext('document.activeElement = document.querySelector("#enhanced-meeting-notes"); document.querySelector("#transcript-scroll").scrollTop = 20', h.context);
@@ -1219,7 +1643,7 @@ test("older meeting events and RPC replies cannot overwrite newer notes or summa
   await flush();
   showMeeting(h, "meeting", { notes: "Initial notes", summary: "Initial summary", revision: 1 });
   h.element("#meeting-notes").oninput({ target: { value: "Saved by this request" } });
-  const saving = h.element("#save-meeting-notes").onclick();
+  const saving = h.element("#meeting-notes").onkeydown({ metaKey: true, key: "Enter", preventDefault() {} });
   const save = h.requests.at(-1);
   h.window.receive({ type: "meeting", data: { sessionId: "meeting", meeting: { notes: "Newest notes", summary: "Newest summary", revision: 3 } } });
   h.window.receive({ type: "reply", data: { id: save.id, result: { notes: "Saved by this request", summary: "Initial summary", revision: 2 } } });
@@ -1239,49 +1663,49 @@ test("older meeting events and RPC replies cannot overwrite newer notes or summa
 });
 
 
-test("meeting opens the notebook first and keeps the transcript toggle outside the scroll area", async () => {
+test("meeting opens in notes mode first and switches cleanly to split and transcript views", async () => {
   const h = harness();
   await flush();
   showMeeting(h);
   assert.equal(h.element("#your-notes-panel").hidden, false);
   assert.equal(h.element("#enhanced-notes-panel").hidden, true);
-  const drawer = h.element("#transcript-drawer");
+  assert.equal(h.element("#notebook-pane").hidden, false);
+  assert.equal(h.element("#transcript-pane").hidden, true);
   const footer = h.element("#session-tools");
-  const toggle = h.element("#toggle-transcript");
-  assert.equal(drawer.hidden, true);
   assert.equal(footer.hidden, false);
+  assert.equal(h.element("#notes-transcript-tools").hidden, false);
+  assert.equal(h.element("#transcript-export-tools").hidden, true);
   const html = h.element("#content").innerHTML;
   assert.ok(html.indexOf('class="meeting-notebook"') < html.indexOf('class="meeting-transcript"'));
-  assert.ok(html.indexOf('id="transcript-drawer"') < html.indexOf('id="copy-transcript"'));
-  assert.doesNotMatch(html, /id="toggle-transcript"/);
-  assert.match(footer.innerHTML, /id="toggle-transcript" aria-controls="transcript-drawer"/);
+  assert.match(footer.innerHTML, /id="open-split-view"/);
+  assert.match(footer.innerHTML, /id="open-transcript-view"/);
 
-  let focused = false, scrolled = false;
-  drawer.focus = () => { focused = true; };
-  drawer.scrollIntoView = () => { scrolled = true; };
-  toggle.onclick();
-  assert.equal(drawer.hidden, false);
-  assert.equal(toggle.textContent, "Hide transcript");
-  assert.equal(focused, true);
-  assert.equal(scrolled, true);
-  toggle.onclick();
-  assert.equal(drawer.hidden, true);
-  assert.equal(toggle.textContent, "Show transcript");
+  h.element("#open-split-view").onclick();
+  assert.equal(h.element("#notebook-pane").hidden, false);
+  assert.equal(h.element("#transcript-pane").hidden, false);
+  assert.equal(h.element("#notes-transcript-tools").hidden, true);
+  assert.equal(h.element("#transcript-export-tools").hidden, false);
+  assert.equal(h.element(".session-page").classList.contains("mode-split"), true);
+
+  h.element("#view-mode-notes").onclick();
+  assert.equal(h.element("#transcript-pane").hidden, true);
+  assert.equal(h.element("#notes-transcript-tools").hidden, false);
   assert.equal(footer.hidden, false);
 
   vm.runInContext('navigate("history")', h.context);
   assert.equal(footer.hidden, true);
 });
 
-test("raw transcription opens its transcript visibly and keeps its original workflow first", async () => {
-  const raw = { id: "raw", title: "Interview audio", type: "file", source: "/audio/interview.wav", created: "2026-11-15", segments: [] };
+test("raw transcription opens its transcript visibly in transcript mode even when notes exist", async () => {
+  const raw = { id: "raw", title: "Interview audio", type: "file", source: "/audio/interview.wav", created: "2026-11-15", segments: [], meeting: { notes: "Side notes" } };
   const h = harness({ results: { get: raw } });
   await flush();
   await vm.runInContext('openSession("raw")', h.context);
   assert.equal(vm.runInContext('isMeetingSession()', h.context), false);
-  assert.equal(h.element("#transcript-drawer").hidden, false);
-  const html = h.element("#content").innerHTML;
-  assert.ok(html.indexOf('class="meeting-transcript"') < html.indexOf('class="meeting-notebook"'));
+  assert.equal(vm.runInContext('sessionViewMode(selected)', h.context), "transcript");
+  assert.equal(h.element("#transcript-pane").hidden, false);
+  assert.equal(h.element("#notebook-pane").hidden, true);
+  assert.equal(h.element(".session-page").classList.contains("mode-transcript"), true);
 });
 
 test("transcript Back returns to its origin and restored transcripts return to history", async () => {
@@ -1409,7 +1833,7 @@ test("saving enhanced edits preserves the source and newer text typed during the
   h.element("#enhanced-notes-tab").onclick();
   h.element("#edit-enhanced-notes").onclick();
   h.element("#enhanced-meeting-notes").oninput({ target: { value: "Edited enhancement" } });
-  const saving = h.element("#save-enhanced-notes").onclick();
+  const saving = h.element("#enhanced-meeting-notes").onkeydown({ metaKey: true, key: "Enter", preventDefault() {} });
   const request = h.requests.at(-1);
   assert.equal(request.action, "saveEnhancedNotes");
   assert.deepEqual(JSON.parse(JSON.stringify(request.data)), { id: "meeting", text: "Edited enhancement" });
@@ -1419,7 +1843,7 @@ test("saving enhanced edits preserves the source and newer text typed during the
   assert.equal(vm.runInContext('selected.meeting.notes', h.context), "Original source");
   assert.equal(vm.runInContext('enhancedMeetingDrafts.get("meeting")', h.context), "Newer enhancement draft");
   assert.equal(h.element("#enhanced-meeting-notes").hidden, false);
-  assert.equal(h.element("#save-enhanced-notes").disabled, false);
+  assert.equal(h.element("#enhanced-notes-status").textContent, "Saving…");
 });
 
 test("dirty enhanced notes block regeneration and may be discarded without touching source notes", async () => {
@@ -1430,7 +1854,7 @@ test("dirty enhanced notes block regeneration and may be discarded without touch
   h.element("#edit-enhanced-notes").onclick();
   h.element("#enhanced-meeting-notes").oninput({ target: { value: "Unsaved enhanced edits" } });
   assert.equal(h.element("#summarize-meeting").disabled, true);
-  assert.match(h.element("#meeting-summary-status").textContent, /Save or discard/);
+  assert.match(h.element("#meeting-summary-status").textContent, /Saving your enhanced edits|Retry saving/);
   await h.element("#summarize-meeting").onclick();
   assert.equal(h.requests.some(r => r.action === "summarizeMeeting"), false);
   h.element("#discard-enhanced-notes").onclick();
@@ -1439,7 +1863,6 @@ test("dirty enhanced notes block regeneration and may be discarded without touch
   assert.equal(h.element("#summarize-meeting").disabled, false);
   h.window.receive({ type: "meetingSummary", data: { ...summaryReady, busy: true, sessionId: "meeting" } });
   assert.equal(h.element("#enhanced-meeting-notes").disabled, true);
-  assert.equal(h.element("#save-enhanced-notes").disabled, true);
   assert.notEqual(h.element("#meeting-notes").disabled, true);
 });
 
@@ -1458,14 +1881,19 @@ test("sharing exports the visible notes version after saving that version", asyn
   assert.equal(vm.runInContext('selected.meeting.notes', h.context), "Original source");
 });
 
-test("Command-F and Control-F open the transcript drawer before focusing search", async () => {
+test("Command-F and Control-F open split view before focusing transcript search", async () => {
   const h = harness();
   await flush();
   showMeeting(h);
   let focused = false;
-  h.element("#transcript-search").focus = () => { focused = true; assert.equal(h.element("#transcript-drawer").hidden, false); };
+  h.element("#transcript-search").focus = () => {
+    focused = true;
+    assert.equal(h.element("#transcript-pane").hidden, false);
+    assert.equal(vm.runInContext('sessionViewMode(selected)', h.context), "split");
+  };
   for (const key of ["metaKey", "ctrlKey"]) {
-    vm.runInContext('setTranscriptVisible(false)', h.context);
+    focused = false;
+    vm.runInContext('setSessionViewMode("notes")', h.context);
     let prevented = false;
     h.listeners.get("keydown")({ [key]: true, key: "f", preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
@@ -1497,7 +1925,7 @@ test("Your notes previews the unsaved Markdown draft and saves its source when c
   assert.equal(editor.hidden, true);
   assert.equal(preview.hidden, false);
   assert.equal(toggle.textContent, "Edit Markdown");
-  for (const part of ["<h2>Agenda</h2>", "<strong>Priority</strong>", "<em>context</em>", "<ol>", "checked disabled", 'aria-label="Open task"', "<strong>Review</strong>", "<table>", "<blockquote>", "<pre><code", "&lt;literal&gt;", '<a href="https://example.com/checklist">Checklist</a>', "Diagram"]) {
+  for (const part of ["<h2>Agenda</h2>", "<strong>Priority</strong>", "<em>context</em>", "<ol>", 'data-task-index="0" checked', 'aria-label="Open task"', "<strong>Review</strong>", "<table>", "<blockquote>", "<pre><code", "&lt;literal&gt;", '<a href="https://example.com/checklist">Checklist</a>', "Diagram"]) {
     assert.ok(preview.innerHTML.includes(part), `Preview is missing ${part}`);
   }
   assert.doesNotMatch(preview.innerHTML, /<img|<literal>/);
@@ -1518,4 +1946,349 @@ test("Your notes previews the unsaved Markdown draft and saves its source when c
   toggle.onclick();
   assert.equal(editor.value, draft);
   assert.equal(editor.hidden, false);
+});
+
+test("home cards stay minimalist without subtitle clutter and discover microphones lazily", async () => {
+  const devices = [{ id: "1:Built-in Mic", name: "Built-in Mic" }, { id: "2:Studio USB", name: "Studio USB" }];
+  const sessions = [
+    { id: "m1", title: "Weekly Sync", type: "meeting", folder: "Product", created: "2026-12-01" },
+    { id: "l1", title: "Voice Memo", type: "live", created: "2026-12-02" },
+  ];
+  const blankMeeting = { id: "blank-meeting", title: "Untitled meeting", type: "meeting", status: "draft", created: "2026-12-01T00:00:00Z", segments: [], meeting: {} };
+  const h = harness({ snapshot: { sessions }, results: { listMicrophones: devices, createMeetingNote: blankMeeting, get: blankMeeting } });
+  await flush();
+
+  const home = h.element("#content").innerHTML;
+  const cardMatches = [...home.matchAll(/<section[^>]*class="home-action-card"[^>]*>([\s\S]*?)<\/section>/g)];
+  assert.equal(cardMatches.length, 3);
+  for (const [, cardHTML] of cardMatches) {
+    assert.doesNotMatch(cardHTML, /<p\b/);
+  }
+  // Microphones must not be probed at startup before user interaction.
+  assert.equal(h.requests.some((r) => r.action === "listMicrophones"), false);
+
+  await h.element("#mic-device").onfocus();
+  assert.equal(h.requests.filter((r) => r.action === "listMicrophones").length, 1);
+  assert.match(h.element("#mic-device").innerHTML, /Studio USB/);
+  h.element("#mic-device").value = "2:Studio USB";
+  await h.element("#mic-device").onchange();
+  assert.equal(h.requests.findLast((r) => r.action === "audioSettings").data.audioDevice, "2:Studio USB");
+
+  h.element('[data-home-filter="meetings"]').onclick();
+  assert.match(h.element("#home-sessions").innerHTML, /data-open="m1"/);
+  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="l1"/);
+  h.element('[data-home-filter="transcripts"]').onclick();
+  assert.match(h.element("#home-sessions").innerHTML, /data-open="l1"/);
+  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="m1"/);
+
+  await h.element("#start-blank-meeting").onclick();
+  const created = h.requests.findLast((r) => r.action === "createMeetingNote");
+  assert.ok(created);
+  assert.equal(vm.runInContext("view", h.context), "session");
+  assert.equal(vm.runInContext("selected.id", h.context), "blank-meeting");
+  assert.equal(vm.runInContext("sessionViewMode(selected)", h.context), "notes");
+  assert.equal(h.element("#start-session-recording").hidden, false);
+  // Blank drafts stay visually quiet instead of claiming "Saved" prematurely.
+  assert.equal(h.element("#meeting-notes-status").textContent, "");
+});
+
+test("session view switcher, folder pill, and draft live recording persist metadata", async () => {
+  const h = harness({ snapshot: pickerModels });
+  await flush();
+  showMeeting(h, "meeting", { notes: "Draft notes" });
+  h.element("#start-session-recording").hidden = false;
+
+  h.element("#view-mode-split").onclick();
+  await flush();
+  assert.equal(h.element("#notebook-pane").hidden, false);
+  assert.equal(h.element("#transcript-pane").hidden, false);
+  assert.equal(h.requests.findLast((r) => r.action === "updateSessionMeta").data.preferredView, "split");
+
+  h.element("#view-mode-transcript").onclick();
+  await flush();
+  assert.equal(h.element("#notebook-pane").hidden, true);
+  assert.equal(h.element("#transcript-pane").hidden, false);
+  assert.equal(h.requests.findLast((r) => r.action === "updateSessionMeta").data.preferredView, "transcript");
+
+  h.element("#session-folder-pill").onclick();
+  assert.equal(h.element("#session-folder-form").hidden, false);
+  h.element("#session-folder-input").value = "Design Review";
+  await h.element("#session-folder-form").onsubmit({ preventDefault() {} });
+  assert.equal(h.requests.findLast((r) => r.action === "updateSessionMeta").data.folder, "Design Review");
+  assert.equal(h.element("#session-folder-pill").textContent, "Design Review");
+  assert.equal(h.element("#session-folder-form").hidden, true);
+
+  await h.element("#start-session-recording").onclick();
+  const started = h.requests.findLast((r) => r.action === "startInSession");
+  assert.equal(started.data.id, "meeting");
+  assert.equal(started.data.modelId, "large-v3-turbo");
+});
+
+test("outliner shortcuts, debounced autosave, and interactive preview checkboxes work together", async () => {
+  const h = harness({ results: { saveMeetingNotes: ({ notes }) => ({ notes, revision: 2 }) } });
+  await flush();
+  showMeeting(h, "meeting", { notes: "" });
+  h.window.receive({ type: "live", data: { active: true, sessionId: "meeting", state: "recording", started: new Date(Date.now() - 65000).toISOString() } });
+  const editor = h.element("#meeting-notes");
+
+  editor.value = "- First item";
+  editor.oninput({ target: editor });
+  assert.equal(h.requests.some((r) => r.action === "saveMeetingNotes"), false);
+  await h.runTimers();
+  assert.equal(h.requests.findLast((r) => r.action === "saveMeetingNotes").data.notes, "- First item");
+  assert.equal(h.element("#meeting-notes-status").textContent, "Saved");
+
+  // Enter continues list items and exits empty bullets; Tab / Shift+Tab indent / outdent.
+  editor.selectionStart = editor.selectionEnd = editor.value.length;
+  editor.onkeydown({ key: "Enter", preventDefault() {} });
+  assert.equal(editor.value, "- First item\n- ");
+  editor.selectionStart = editor.selectionEnd = editor.value.length;
+  editor.onkeydown({ key: "Enter", preventDefault() {} });
+  assert.equal(editor.value, "- First item\n");
+
+  editor.value = "- First item";
+  editor.selectionStart = editor.selectionEnd = 2;
+  editor.onkeydown({ key: "Tab", preventDefault() {} });
+  assert.equal(editor.value, "  - First item");
+  editor.onkeydown({ key: "Tab", shiftKey: true, preventDefault() {} });
+  assert.equal(editor.value, "- First item");
+
+  // Command-T inserts a live meeting timestamp.
+  editor.selectionStart = editor.selectionEnd = editor.value.length;
+  editor.onkeydown({ metaKey: true, key: "t", preventDefault() {} });
+  assert.match(editor.value, /- First item\[\d\d:\d\d\] /);
+
+  // Interactive checkboxes toggle Markdown source and save.
+  editor.value = "- [ ] Ship beta\n- [x] Announce";
+  editor.oninput({ target: editor });
+  await h.runTimers();
+  h.element("#preview-meeting-notes").onclick();
+  assert.match(h.element("#meeting-notes-preview").innerHTML, /<input type="checkbox" data-task-index="0" aria-label="Open task">/);
+  await h.element("#meeting-notes-preview").onclick({
+    target: { matches: (sel) => sel === 'input[type="checkbox"][data-task-index]', dataset: { taskIndex: "0" } },
+    preventDefault() {},
+  });
+  await flush();
+  assert.equal(h.requests.findLast((r) => r.action === "saveMeetingNotes").data.notes, "- [x] Ship beta\n- [x] Announce");
+});
+
+test("templates, cloud concurrency, skipCloudConfirm, revert, citations, and Ask Tala work end-to-end", async () => {
+  let confirmCalls = 0;
+  const askRecipes = [{ id: "followup", label: "Follow-up email", description: "Draft a follow-up" }];
+  const templates = [{ id: "topic-refined", name: "Topic notes refined" }, { id: "one-on-one", name: "1:1" }];
+  const h = harness({
+    confirm: () => { confirmCalls++; return true; },
+    deferActions: ["summarizeMeeting", "askMeeting"],
+    snapshot: {
+      meetingTemplates: templates,
+      askRecipes,
+      settings: { language: "taglish", skipCloudConfirm: true },
+      meetingSummary: { available: true, ready: true, provider: "gemini", providerName: "Google Gemini", modelId: "gemini-3.8-flash" },
+    },
+  });
+  await flush();
+  const initialMeeting = {
+    notes: "Discuss launch timeline",
+    summary: "## Summary\n- Launch set for Friday",
+    history: [{ summary: "Earlier v1", updated: "2026-12-01T10:00:00Z" }],
+    evidence: [{ segmentId: "line", start: 42, quote: "We will ship on Friday." }],
+    revision: 1,
+  };
+  showMeeting(h, "meeting", initialMeeting);
+  vm.runInContext('insertSegment({ id: "line", source: "Microphone", start: 42, text: "We will ship on Friday." }, false)', h.context);
+
+  // Template choice and cloud concurrency while Whisper live recording is active.
+  h.element("#notebook-template-select").onchange({ target: { value: "one-on-one" } });
+  h.window.receive({ type: "live", data: { active: true, sessionId: "meeting", state: "recording", started: new Date().toISOString() } });
+  assert.equal(h.element("#summarize-meeting").disabled, false);
+
+  const generating = h.element("#summarize-meeting").onclick();
+  await flush();
+  assert.equal(confirmCalls, 0);
+  const sumReq = h.requests.findLast((r) => r.action === "summarizeMeeting");
+  assert.equal(sumReq.data.templateId, "one-on-one");
+  assert.equal(sumReq.data.provider, "gemini");
+  h.window.receive({ type: "reply", data: { id: sumReq.id, result: { ...initialMeeting, summary: "## Enhanced", revision: 2 } } });
+  await generating;
+
+  // Verify local Qwen remains disabled during active live capture, while Home stays startable for cloud summaries.
+  h.window.receive({ type: "meetingSummary", data: { ...summaryReady, busy: true, sessionId: "meeting", provider: "gemini" } });
+  assert.equal(vm.runInContext("canStartCapture()", h.context), false);
+  h.window.receive({ type: "live", data: { active: false, mode: 0 } });
+  assert.equal(vm.runInContext("canStartCapture()", h.context), true);
+  h.window.receive({ type: "meetingSummary", data: { ...summaryReady, busy: false, provider: "" } });
+  h.window.receive({ type: "live", data: { active: true, sessionId: "other", state: "recording", started: new Date().toISOString() } });
+  assert.equal(h.element("#summarize-meeting").disabled, true);
+  h.window.receive({ type: "live", data: { active: false, mode: 0 } });
+  h.window.receive({ type: "meetingSummary", data: { available: true, ready: true, provider: "gemini", providerName: "Google Gemini", modelId: "gemini-3.8-flash" } });
+
+  // Citation click switches from notes to split mode and highlights the matching transcript segment.
+  h.element("#enhanced-notes-tab").onclick();
+  assert.equal(h.element("#meeting-citations").hidden, false);
+  vm.runInContext('setSessionViewMode("notes")', h.context);
+  await h.element("#meeting-citations").onclick({
+    target: { closest: () => ({ dataset: { citeSegment: "line", citeStart: "42" } }) },
+  });
+  assert.equal(vm.runInContext('sessionViewMode(selected)', h.context), "split");
+  const segNode = h.element("#transcript").querySelector('[data-id="line"]');
+  assert.equal(segNode.classList.contains("segment-highlight"), true);
+
+  // Version revert calls revertMeetingSummary.
+  assert.equal(h.element("#notebook-version-select").hidden, false);
+  const reverting = h.element("#notebook-version-select").onchange({ target: { value: "0", disabled: false } });
+  const revReq = h.requests.findLast((r) => r.action === "revertMeetingSummary");
+  assert.deepEqual(JSON.parse(JSON.stringify(revReq.data)), { id: "meeting", index: 0 });
+  h.window.receive({ type: "reply", data: { id: revReq.id, result: { notes: "Discuss launch timeline", summary: "Earlier v1", revision: 3 } } });
+  await reverting;
+  assert.match(h.element("#meeting-summary").innerHTML, /Earlier v1/);
+
+  // Ask Tala recipe + streaming event + rich copy.
+  const asking = h.element('[data-ask-recipe="followup"]').onclick();
+  await flush();
+  assert.equal(confirmCalls, 0);
+  const askReq = h.requests.findLast((r) => r.action === "askMeeting");
+  assert.equal(askReq.data.sessionId, "meeting");
+  assert.equal(askReq.data.recipe, "followup");
+  h.window.receive({ type: "meetingAsk", data: { sessionId: "meeting", busy: true, text: "**Hi team**" } });
+  assert.equal(h.element("#ask-meeting-output").hidden, false);
+  assert.match(h.element("#ask-meeting-output").innerHTML, /<strong>Hi team<\/strong>/);
+  h.window.receive({ type: "reply", data: { id: askReq.id, result: "**Hi team**\n- Ship Friday" } });
+  await asking;
+  assert.equal(h.element("#copy-ask-answer").hidden, false);
+  await h.element("#copy-ask-answer").onclick();
+  assert.equal(h.requests.findLast((r) => r.action === "copyRich").data.toast, "Answer copied");
+});
+
+test("transcript preserves context during inline search, supports batch review, pause/resume, audio levels, and rich copy", async () => {
+  const session = {
+    id: "raw-search",
+    title: "Budget Review",
+    type: "live",
+    source: "Microphone + System Audio",
+    created: "2026-12-01",
+    status: "recording",
+    duration: 30,
+    segments: [
+      { id: "s1", source: "Microphone", start: 1, text: "Initial budget overview" },
+      { id: "s2", source: "System Audio", start: 5, text: "Unrelated logistics item" },
+      { id: "s3", source: "Microphone", start: 12, text: "Final budget approval" },
+    ],
+    corrections: {},
+    suggestions: {},
+    meeting: { notes: "# Heading\n- Point" },
+  };
+  const h = harness({ results: { get: session } });
+  await flush();
+
+  // openSession event opens native-created session directly.
+  h.window.receive({ type: "openSession", data: "raw-search" });
+  await flush();
+  assert.equal(vm.runInContext("selected.id", h.context), "raw-search");
+
+  // Search highlights matches inside all visible segments without removing context segments.
+  h.element("#transcript-search").value = "budget";
+  h.element("#transcript-search").oninput();
+  const segments = h.element("#transcript").querySelectorAll(".segment");
+  assert.equal(segments.length, 3);
+  assert.equal(segments[1].hidden, false);
+  assert.equal(h.element("#transcript").querySelectorAll("mark.search-hit").length, 2);
+  assert.equal(h.element("#search-match-count").textContent, "1 / 2");
+  h.element("#search-next").onclick();
+  assert.equal(h.element("#search-match-count").textContent, "2 / 2");
+  h.element("#search-prev").onclick();
+  assert.equal(h.element("#search-match-count").textContent, "1 / 2");
+
+  // Batch review bar appears for >= 2 suggestions and resolves all suggestions.
+  h.window.receive({ type: "reviewSuggestion", data: { sessionId: "raw-search", segmentId: "s1", text: "Budget overview corrected" } });
+  assert.equal(h.element("#review-batch-bar").hidden, true);
+  h.window.receive({ type: "reviewSuggestion", data: { sessionId: "raw-search", segmentId: "s3", text: "Budget approval corrected" } });
+  assert.equal(h.element("#review-batch-bar").hidden, false);
+  assert.equal(h.element("#review-batch-count").textContent, "2 review suggestions");
+  await h.element("#accept-all-suggestions").onclick();
+  const batchResolutions = h.requests.filter((r) => r.action === "resolveReviewSuggestion");
+  assert.equal(batchResolutions.length, 2);
+  assert.equal(batchResolutions.every((r) => r.data.accept === true), true);
+
+  // Live pause/resume & audioLevel updates.
+  h.window.receive({ type: "live", data: { active: true, sessionId: "raw-search", state: "recording", paused: false, started: new Date().toISOString() } });
+  assert.match(h.element("#recording-banner").innerHTML, /<button id="pause-recording"[^>]*>Pause<\/button>/);
+  h.window.receive({ type: "audioLevel", data: { source: "Microphone", level: 0.15 } });
+  h.window.receive({ type: "audioLevel", data: { source: "System Audio", level: 0.05 } });
+  assert.equal(h.element("#level-mic").style.width, "60%");
+  assert.equal(h.element("#level-system").style.width, "20%");
+  await h.element("#pause-recording").click();
+  assert.equal(h.requests.at(-1).action, "pause");
+  h.window.receive({ type: "live", data: { active: true, sessionId: "raw-search", state: "recording", paused: true, started: new Date().toISOString() } });
+  assert.match(h.element("#recording-banner").innerHTML, /<button id="pause-recording"[^>]*>Resume<\/button>/);
+  await h.element("#pause-recording").click();
+  assert.equal(h.requests.at(-1).action, "resume");
+
+  // Copy rich text sends rendered HTML + plain text.
+  await h.element("#copy-meeting-rich").onclick();
+  const rich = h.requests.findLast((r) => r.action === "copyRich").data;
+  assert.match(rich.html, /<h2>Heading<\/h2>/);
+  assert.equal(rich.plain, "# Heading\n- Point");
+  assert.equal(rich.toast, "Notes copied");
+});
+
+test("history search uses searchRich snippets/filters and full-tab settings save audio and custom templates", async () => {
+  const sessions = [
+    { id: "m1", title: "Alpha Sync", type: "meeting", folder: "Product", created: "2026-12-01" },
+    { id: "f1", title: "Beta Lecture", type: "file", folder: "School", created: "2026-12-02" },
+  ];
+  const hits = [{ sessionId: "m1", title: "Alpha Sync", type: "meeting", folder: "Product", matchField: "summary", snippet: "…agreed on launch…" }];
+  const customTpl = { id: "custom-1", name: "Retrospective", style: "topic-document-v2", prompt: "List went well and delta" };
+  const h = harness({
+    snapshot: { sessions, meetingTemplates: [customTpl], settings: { language: "taglish", customTemplates: [customTpl] } },
+    results: {
+      searchRich: hits,
+      saveMeetingTemplate: ({ name, style, prompt }) => [{ id: "custom-1", name: "Retrospective", style: "topic-document-v2", prompt: "List went well and delta" }, { id: "custom-2", name, style, prompt }],
+      deleteMeetingTemplate: () => [],
+    },
+  });
+  await flush();
+
+  vm.runInContext('navigate("history")', h.context);
+  h.element("#history-query").oninput({ target: { value: "launch" } });
+  await h.runTimers();
+  assert.equal(h.requests.findLast((r) => r.action === "searchRich").data, "launch");
+  assert.match(h.element("#history-results").innerHTML, /Enhanced notes/);
+  assert.match(h.element("#history-results").innerHTML, /agreed on launch/);
+  assert.doesNotMatch(h.element("#history-results").innerHTML, /data-open="f1"/);
+
+  h.element("#history-query").oninput({ target: { value: "" } });
+  await h.runTimers();
+  h.element("#history-folder").onchange({ target: { value: "School" } });
+  await flush();
+  assert.match(h.element("#history-results").innerHTML, /data-open="f1"/);
+  assert.doesNotMatch(h.element("#history-results").innerHTML, /data-open="m1"/);
+
+  vm.runInContext('navigate("settings")', h.context);
+  await flush();
+  const settingsHTML = h.element("#content").innerHTML;
+  for (const id of ["transcription", "models", "review", "meetings", "media", "general"]) {
+    assert.match(settingsHTML, new RegExp(`id="settings-${id}"`));
+  }
+
+  h.element("#audio-device").value = "1:Built-in Mic";
+  h.element("#retain-live-audio").checked = true;
+  await h.element("#save-settings").onclick();
+  const audioReq = h.requests.findLast((r) => r.action === "audioSettings");
+  assert.equal(audioReq.data.audioDevice, "1:Built-in Mic");
+  assert.equal(audioReq.data.retainLiveAudio, true);
+
+  h.element("#skip-cloud-confirm").checked = true;
+  await h.element("#skip-cloud-confirm").onchange();
+  assert.equal(h.requests.findLast((r) => r.action === "audioSettings").data.skipCloudConfirm, true);
+
+  h.element("#custom-tpl-name").value = "Design Critique";
+  h.element("#custom-tpl-style").value = "topic-document-v2";
+  h.element("#custom-tpl-prompt").value = "Capture UI feedback.";
+  await h.element("#save-custom-template").onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.requests.findLast((r) => r.action === "saveMeetingTemplate").data)), {
+    name: "Design Critique", style: "topic-document-v2", prompt: "Capture UI feedback.",
+  });
+
+  await h.element('[data-delete-template="custom-1"]').onclick();
+  assert.equal(h.requests.findLast((r) => r.action === "deleteMeetingTemplate").data, "custom-1");
 });

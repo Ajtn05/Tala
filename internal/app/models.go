@@ -136,7 +136,7 @@ func (c *Controller) configure(update func(models.Settings) models.Settings) err
 		return errors.New("choose Taglish, automatic, English, or Filipino")
 	}
 	c.mu.Lock()
-	if c.live.Active || c.activeJob != "" || c.modelBusy || c.summaryID != "" {
+	if c.live.Active || c.activeJob != "" || c.modelBusy || (c.summaryID != "" && c.meetingTarget.Provider == "") || c.HasLocalAskActiveLocked() {
 		c.mu.Unlock()
 		return errors.New("wait for active work before changing settings")
 	}
@@ -148,6 +148,10 @@ func (c *Controller) configure(update func(models.Settings) models.Settings) err
 	s.LiveReview, s.LiveReviewModel = old.LiveReview, old.LiveReviewModel
 	s.MeetingProvider, s.MeetingModel, s.MeetingAccount = old.MeetingProvider, old.MeetingModel, old.MeetingAccount
 	s.MeetingPrompts = old.MeetingPrompts
+	s.CustomTemplates = old.CustomTemplates
+	s.SkipCloudConfirm = old.SkipCloudConfirm
+	s.AudioDevice = old.AudioDevice
+	s.RetainLiveAudio = old.RetainLiveAudio
 	pathsChanged := old.ModelPath != s.ModelPath || old.ModelDir != s.ModelDir
 	if s.ModelPath != old.ModelPath && s.ModelPath != "" {
 		model, err := c.Models.IdentifyPath(c.ctx, s.ModelPath)
@@ -203,7 +207,7 @@ func (c *Controller) DownloadModel(id string) error {
 		return errors.New("contextual cleanup requires the bundled Tala app")
 	}
 	c.mu.Lock()
-	if !c.modelScanDone || c.modelBusy || c.summaryID != "" {
+	if !c.modelScanDone || c.modelBusy || (c.summaryID != "" && (c.meetingTarget.Provider == "" || id == models.CleanupID)) || c.HasLocalAskActiveLocked() {
 		c.mu.Unlock()
 		return errors.New("another model operation is in progress")
 	}
@@ -253,7 +257,7 @@ func (c *Controller) RemoveModel(id string) error {
 	c.settingsMu.Lock()
 	defer c.settingsMu.Unlock()
 	c.mu.Lock()
-	if c.modelBusy || c.live.Active || c.activeJob != "" || c.summaryID != "" {
+	if c.modelBusy || c.live.Active || c.activeJob != "" || (c.summaryID != "" && (c.meetingTarget.Provider == "" || id == models.CleanupID)) || c.HasLocalAskActiveLocked() {
 		c.mu.Unlock()
 		return errors.New("wait for active work before removing a model")
 	}

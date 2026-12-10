@@ -11,40 +11,66 @@ import (
 	"github.com/gordonklaus/portaudio"
 )
 
-func microphone(ctx context.Context, origin time.Time, emit func(Frame) error) error {
+func microphone(ctx context.Context, origin time.Time, deviceName string, emit func(Frame) error) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	if err := portaudio.Initialize(); err != nil {
-		return fmt.Errorf("initialize microphone backend: %w", err)
-	}
-	defer portaudio.Terminate()
-
-	device, err := portaudio.DefaultInputDevice()
+	stream, samples, rate, err := openMicrophone(deviceName)
 	if err != nil {
-		return fmt.Errorf("find default microphone: %w", err)
+		return err
+	}
+	defer func() {
+		portAudioMu.Lock()
+		defer portAudioMu.Unlock()
+		stream.Close()
+		portaudio.Terminate()
+	}()
+	if err := stream.Start(); err != nil {
+		return fmt.Errorf("start microphone: %w", err)
+	}
+	defer stream.Abort()
+	return readMicrophone(ctx, origin, rate, stream, samples, emit)
+}
+
+func openMicrophone(deviceName string) (stream *portaudio.Stream, samples []float32, rate int, err error) {
+	portAudioMu.Lock()
+	defer portAudioMu.Unlock()
+	if err = portaudio.Initialize(); err != nil {
+		return nil, nil, 0, fmt.Errorf("initialize microphone backend: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			portaudio.Terminate()
+		}
+	}()
+	var device *portaudio.DeviceInfo
+	if deviceName != "" {
+		devices, err := portaudio.Devices()
+		if err == nil {
+			device = findInputDevice(devices, deviceName)
+		}
+	}
+	if device == nil {
+		device, err = portaudio.DefaultInputDevice()
+		if err != nil {
+			return nil, nil, 0, fmt.Errorf("find default microphone: %w", err)
+		}
 	}
 	params := portaudio.HighLatencyParameters(device, nil)
 	params.Input.Channels = 1
 	// Allow short stalls in the reader while keeping the reads themselves small.
 	params.Input.Latency = max(params.Input.Latency, 100*time.Millisecond)
-	rate := int(math.Round(params.SampleRate))
+	rate = int(math.Round(params.SampleRate))
 	if rate <= 0 {
-		return fmt.Errorf("invalid microphone sample rate: %g", params.SampleRate)
+		return nil, nil, 0, fmt.Errorf("invalid microphone sample rate: %g", params.SampleRate)
 	}
 	params.FramesPerBuffer = max(1, rate/50)
-	samples := make([]float32, params.FramesPerBuffer)
-	stream, err := portaudio.OpenStream(params, samples)
+	samples = make([]float32, params.FramesPerBuffer)
+	stream, err = portaudio.OpenStream(params, samples)
 	if err != nil {
-		return fmt.Errorf("open microphone: %w", err)
+		return nil, nil, 0, fmt.Errorf("open microphone: %w", err)
 	}
-	defer stream.Close()
-	if err := stream.Start(); err != nil {
-		return fmt.Errorf("start microphone: %w", err)
-	}
-	defer stream.Abort()
-
-	return readMicrophone(ctx, origin, rate, stream, samples, emit)
+	return stream, samples, rate, nil
 }
 
 type microphoneReader interface {

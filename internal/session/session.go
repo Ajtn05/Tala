@@ -32,26 +32,31 @@ type Segment struct {
 	Untimed   bool    `json:"untimed,omitempty"`
 }
 type Session struct {
-	ModelID     string            `json:"modelId,omitempty"`
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Created     time.Time         `json:"created"`
-	Duration    float64           `json:"duration"`
-	Range       media.TimeRange   `json:"range,omitempty"`
-	Type        string            `json:"type"`
-	Source      string            `json:"source"`
-	MediaPath   string            `json:"mediaPath,omitempty"`
-	Status      string            `json:"status"`
-	Preview     string            `json:"preview"`
-	Corrections map[string]string `json:"corrections"`
-	Suggestions map[string]string `json:"suggestions,omitempty"`
-	Meeting     *Meeting          `json:"meeting,omitempty"`
-	Segments    []Segment         `json:"segments,omitempty"`
-	LegacyPath  string            `json:"legacyPath,omitempty"`
+	ModelID       string            `json:"modelId,omitempty"`
+	ID            string            `json:"id"`
+	Title         string            `json:"title"`
+	Created       time.Time         `json:"created"`
+	Duration      float64           `json:"duration"`
+	Range         media.TimeRange   `json:"range,omitempty"`
+	Type          string            `json:"type"`
+	Source        string            `json:"source"`
+	MediaPath     string            `json:"mediaPath,omitempty"`
+	Status        string            `json:"status"`
+	Folder        string            `json:"folder,omitempty"`
+	Tags          []string          `json:"tags,omitempty"`
+	PreferredView string            `json:"preferredView,omitempty"`
+	Attendees     []string          `json:"attendees,omitempty"`
+	Preview       string            `json:"preview"`
+	Corrections   map[string]string `json:"corrections"`
+	Suggestions   map[string]string `json:"suggestions,omitempty"`
+	Meeting       *Meeting          `json:"meeting,omitempty"`
+	Segments      []Segment         `json:"segments,omitempty"`
+	LegacyPath    string            `json:"legacyPath,omitempty"`
 }
 type Store struct {
-	Dir string
-	mu  sync.Mutex
+	Dir         string
+	mu          sync.Mutex
+	searchCache map[string]searchEntry
 }
 
 func ID() string {
@@ -80,7 +85,11 @@ func (s *Store) save(v Session) error {
 	if e != nil {
 		return e
 	}
-	return models.AtomicWrite(p, b)
+	if err := models.AtomicWrite(p, b); err != nil {
+		return err
+	}
+	delete(s.searchCache, v.ID)
+	return nil
 }
 func (s *Store) Create(kind, title, source string) (Session, error) {
 	return s.CreateWithModel(kind, title, source, "")
@@ -94,6 +103,62 @@ func (s *Store) CreateWithModel(kind, title, source, modelID string) (Session, e
 	}
 	return v, s.save(v)
 }
+
+func (s *Store) CreateBlankMeeting(title, folder string) (Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Untitled note"
+	}
+	v := Session{
+		ID: ID(), Title: title, Created: time.Now(), Type: "meeting", Status: "draft",
+		Folder: strings.TrimSpace(folder), PreferredView: "notes", Meeting: &Meeting{}, Corrections: map[string]string{},
+	}
+	return v, s.save(v)
+}
+
+// UpdateMetadata leaves nil arguments unchanged. A pointer to an empty slice clears that list.
+func (s *Store) UpdateMetadata(id string, folder *string, tags *[]string, preferredView *string, attendees *[]string) (Session, error) {
+	var updated Session
+	err := s.Update(id, func(v *Session) error {
+		if preferredView != nil {
+			switch *preferredView {
+			case "", "notes", "split", "transcript":
+				v.PreferredView = *preferredView
+			default:
+				return errors.New("invalid preferred view")
+			}
+		}
+		if folder != nil {
+			v.Folder = strings.TrimSpace(*folder)
+		}
+		if tags != nil {
+			v.Tags = cleanMetadataList(*tags)
+		}
+		if attendees != nil {
+			v.Attendees = cleanMetadataList(*attendees)
+		}
+		updated = *v
+		return nil
+	})
+	return updated, err
+}
+
+func cleanMetadataList(values []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		key := strings.ToLower(value)
+		if value != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
 func (s *Store) read(id string, segments bool) (Session, error) {
 	var v Session
 	p, e := s.path(id, ".json")
@@ -193,6 +258,7 @@ func (s *Store) Append(id string, seg Segment) (Segment, error) {
 		return seg, e
 	}
 	defer f.Close()
+	delete(s.searchCache, id)
 	if info, err := f.Stat(); err == nil && info.Size() > 0 {
 		var tail [1]byte
 		if _, err = f.ReadAt(tail[:], info.Size()-1); err != nil {
@@ -313,6 +379,7 @@ func (s *Store) Delete(id string) error {
 	if e = os.Remove(p); e != nil {
 		return e
 	}
+	delete(s.searchCache, id)
 	p, _ = s.path(id, ".jsonl")
 	e = os.Remove(p)
 	if os.IsNotExist(e) {

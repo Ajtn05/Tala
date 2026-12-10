@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
@@ -56,7 +57,7 @@ func cloudMeetingCompletion(client *http.Client, target meetingTarget, key strin
 		case "openai":
 			payload := map[string]any{
 				"model": target.Model, "messages": chatMeetingMessages(instructions, evidence), "stream": true,
-				"max_completion_tokens": 8192, "response_format": chatMeetingFormat(name, cloudMeetingSchema(schema)),
+				"max_completion_tokens": 8192, "response_format": chatMeetingFormat(name, strictMeetingSchema(cloudMeetingSchema(schema))),
 			}
 			return postMeeting(ctx, client.Do, "https://api.openai.com/v1/chat/completions", provider.Name,
 				map[string]string{"Authorization": "Bearer " + key}, payload, chatMeetingEvent, preview)
@@ -120,7 +121,7 @@ func cloudMeetingSchema(schema map[string]any) map[string]any {
 	result := make(map[string]any, len(schema))
 	for key, value := range schema {
 		switch key {
-		case "type", "required", "additionalProperties":
+		case "type", "description", "required", "additionalProperties":
 			result[key] = value
 		case "items", "properties":
 			child := value.(map[string]any)
@@ -144,6 +145,31 @@ func chatMeetingMessages(instructions, evidence string) []map[string]string {
 
 func chatMeetingFormat(name string, schema map[string]any) map[string]any {
 	return map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": name, "strict": true, "schema": schema}}
+}
+
+// OpenAI's strict formats require every declared property. A null title
+// carries the same meaning as an omitted title in the shared document schema.
+func strictMeetingSchema(schema map[string]any) map[string]any {
+	properties, _ := schema["properties"].(map[string]any)
+	title, ok := properties["suggestedTitle"].(map[string]any)
+	if !ok {
+		return schema
+	}
+	result := maps.Clone(schema)
+	fields := maps.Clone(properties)
+	optionalTitle := maps.Clone(title)
+	optionalTitle["type"] = []string{"string", "null"}
+	fields["suggestedTitle"] = optionalTitle
+	result["properties"] = fields
+	required, _ := schema["required"].([]string)
+	result["required"] = append(append([]string(nil), required...), "suggestedTitle")
+	return result
+}
+
+func strictMeetingCompletion(complete meetingCompletion) meetingCompletion {
+	return func(ctx context.Context, name, instructions, evidence string, schema map[string]any, preview func(string)) (string, error) {
+		return complete(ctx, name, instructions, evidence, strictMeetingSchema(schema), preview)
+	}
 }
 
 func postMeeting(ctx context.Context, send func(*http.Request) (*http.Response, error), endpoint, source string, headers map[string]string, payload any, decode meetingEventDecoder, preview func(string)) (string, error) {

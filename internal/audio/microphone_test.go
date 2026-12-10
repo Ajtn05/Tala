@@ -2,12 +2,43 @@ package audio
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/gordonklaus/portaudio"
 )
+
+func TestInputDevicesAndSelection(t *testing.T) {
+	first := &portaudio.DeviceInfo{Name: "USB Mic", MaxInputChannels: 1}
+	output := &portaudio.DeviceInfo{Name: "USB Mic", MaxOutputChannels: 2}
+	second := &portaudio.DeviceInfo{Name: "USB Mic", MaxInputChannels: 2}
+	builtin := &portaudio.DeviceInfo{Name: "Built-in", MaxInputChannels: 1}
+	devices := []*portaudio.DeviceInfo{first, output, second, builtin}
+	inputs := describeInputs(devices, second)
+	if len(inputs) != 3 || inputs[0].Default || !inputs[1].Default || inputs[2].Default {
+		t.Fatalf("incorrect input list: %+v", inputs)
+	}
+	for i, want := range []*portaudio.DeviceInfo{first, second, builtin} {
+		if inputs[i].Name != want.Name || findInputDevice(devices, inputs[i].ID) != want {
+			t.Errorf("input %+v did not select its original device", inputs[i])
+		}
+	}
+	if findInputDevice(devices, builtin.Name) != builtin || findInputDevice(devices, "unplugged") != nil {
+		t.Error("incorrect name lookup or missing device selection")
+	}
+	if findInputDevice([]*portaudio.DeviceInfo{output}, first.Name) != nil {
+		t.Error("an output-only device matched a microphone selection")
+	}
+	reordered := []*portaudio.DeviceInfo{builtin, first, second, output}
+	if got := describeInputs(reordered, second); !reflect.DeepEqual(got, []InputDevice{inputs[2], inputs[0], inputs[1]}) {
+		t.Errorf("unrelated devices changed saved IDs: %+v", got)
+	}
+	if got := describeInputs(nil, nil); got == nil || len(got) != 0 {
+		t.Errorf("empty input list: %#v", got)
+	}
+}
 
 type testMicrophone struct {
 	read   func() error

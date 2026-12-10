@@ -60,10 +60,11 @@ func (c *Controller) emitMeetingSummaryLocked() {
 }
 
 type MeetingSummaryRequest struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Account  string `json:"account"`
+	ID         string `json:"id"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	Account    string `json:"account"`
+	TemplateID string `json:"templateId,omitempty"`
 }
 
 var meetingPromptDefaults = models.MeetingPrompts{
@@ -147,19 +148,23 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 	id := request.ID
 	// Reserve generation under the same lock ordering as provider and key changes.
 	c.settingsMu.Lock()
-	prompts := c.Models.Settings().MeetingPrompts
+	prompts, documentPrompt, err := resolveMeetingTemplate(c.Models.Settings(), request.TemplateID)
+	if err != nil {
+		c.settingsMu.Unlock()
+		return nil, err
+	}
 	c.mu.Lock()
 	c.settingsMu.Unlock()
 	if err := c.ctx.Err(); err != nil {
 		c.mu.Unlock()
 		return nil, err
 	}
-	if c.summaryID != "" || c.live.Active || c.activeJob != "" || c.modelBusy {
+	target := c.meetingTarget
+	if c.summaryID != "" || (target.Provider == "" && (c.live.Active || c.activeJob != "" || c.modelBusy || c.HasLocalAskActiveLocked())) {
 		c.mu.Unlock()
 		return nil, errors.New("finish recording, imports, and model work before generating meeting notes")
 	}
 	state := c.meetingSummaryLocked()
-	target := c.meetingTarget
 	if request.Provider != target.Provider || request.Model != target.Model || request.Account != target.Account {
 		c.mu.Unlock()
 		return nil, errors.New("the enhancement provider changed. Check the selected model and try again")
@@ -186,7 +191,7 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 		c.mu.Unlock()
 		return nil, err
 	}
-	if v.Status == "processing" {
+	if v.Status == "processing" || (v.Status == "recording" && target.Provider == "") {
 		c.mu.Unlock()
 		return nil, errors.New("wait for this transcription to finish before generating meeting notes")
 	}
@@ -223,7 +228,8 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 		c.signal()
 	}()
 
-	var summary string
+	var summary, suggestedTitle string
+	var citations []session.MeetingCitation
 	preview := func(markdown string) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -233,20 +239,21 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 		}
 	}
 	modelID := models.CleanupID
+	if target.Provider != "" {
+		modelID = target.Provider + "/" + target.Model
+	}
 	if generate != nil {
 		summary, err = generate(ctx, v)
 	} else {
 		var complete meetingCompletion
 		if target.Provider == chatGPTMeetingProvider {
-			complete = c.chatGPT.complete(meetingCloudClient, target)
-			modelID = target.Provider + "/" + target.Model
+			complete = strictMeetingCompletion(c.chatGPT.complete(meetingCloudClient, target))
 		} else if target.Provider != "" {
 			key, keyErr := c.meetingKeys.Load(target.Provider)
 			if keyErr != nil {
 				return nil, keyErr
 			}
 			complete = cloudMeetingCompletion(meetingCloudClient, target, key)
-			modelID = target.Provider + "/" + target.Model
 		} else {
 			// Release idle Whisper memory before loading the local notes model.
 			c.engineMu.Lock()
@@ -259,32 +266,35 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 			defer runtime.close()
 			complete = runtime.completeMeeting
 		}
+		budget := meetingBudgetFor(target.Provider)
 		if prompts.DocumentStyle == "topic-document" || prompts.DocumentStyle == "topic-document-v2" {
-			instructions := meetingDocumentInstructions
-			if prompts.DocumentStyle == "topic-document-v2" {
-				instructions = meetingDocumentRefinedInstructions
+			if documentPrompt == "" {
+				documentPrompt = meetingDocumentInstructions
+				if prompts.DocumentStyle == "topic-document-v2" {
+					documentPrompt = meetingDocumentRefinedInstructions
+				}
 			}
-			summary, err = enhanceMeetingDocument(ctx, v, complete, instructions, preview)
+			if target.Provider == "" {
+				documentPrompt += "\n\nIf the source supports a concise, specific meeting title, return it in suggestedTitle."
+			}
+			var document meetingDocumentResult
+			document, err = enhanceMeetingDocumentResult(ctx, v, complete, documentPrompt, budget, preview)
+			summary, citations, suggestedTitle = document.markdown, document.citations, document.suggestedTitle
 		} else if v.Meeting != nil && strings.TrimSpace(v.Meeting.Notes) != "" {
 			instructions := prompts.Enhancement
 			if instructions == "" {
 				instructions = meetingPromptDefaults.Enhancement
 			}
-			summary, err = enhanceMeeting(ctx, v, func(ctx context.Context, source string, onPartial func(noteEnhancement)) (noteEnhancement, error) {
+			summary, citations, err = enhanceMeetingWithBudget(ctx, v, func(ctx context.Context, source string, onPartial func(noteEnhancement)) (noteEnhancement, error) {
 				return complete.enhanceNotes(ctx, instructions, source, onPartial)
-			}, preview)
+			}, budget, preview)
 		} else {
 			instructions := prompts.Summary
 			if instructions == "" {
 				instructions = meetingPromptDefaults.Summary
 			}
-			chunkBytes, combineContextBytes := meetingChunkBytes, meetingCombineContextBytes
-			if target.Provider == "gemini" {
-				// Gemini can handle larger inputs in both transcript and combination requests.
-				chunkBytes, combineContextBytes = 48*1024, 49*1024
-			}
-			combineBytes := combineContextBytes - len(instructions)
-			summary, err = summarizeMeeting(ctx, evidence, chunkBytes, combineBytes, func(ctx context.Context, source string, onPartial func(meetingDigest)) (meetingDigest, error) {
+			combineBytes := budget.mergeBytes - len(instructions)
+			summary, err = summarizeMeeting(ctx, evidence, budget.chunkBytes, combineBytes, func(ctx context.Context, source string, onPartial func(meetingDigest)) (meetingDigest, error) {
 				return complete.meetingDigest(ctx, instructions, source, onPartial)
 			}, preview)
 		}
@@ -301,7 +311,7 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 	if strings.TrimSpace(summary) == "" {
 		return nil, errors.New("the model returned empty meeting notes. Try again or choose another model")
 	}
-	meeting, err := c.Store.SaveMeetingSummary(id, summary, modelID, session.MeetingFingerprint(v))
+	meeting, err := c.Store.SaveMeetingSummaryWithDetails(id, summary, modelID, session.MeetingFingerprint(v), request.TemplateID, suggestedTitle, citations)
 	if err == nil {
 		c.emitMeeting(id, meeting)
 	}
@@ -382,8 +392,34 @@ type meetingDigest struct {
 const meetingChunkBytes = 6000
 const meetingCombineContextBytes = 11 * 1024
 
+type meetingBudget struct {
+	chunkBytes, mergeBytes, noteBytes int
+}
+
+func meetingBudgetFor(provider string) meetingBudget {
+	switch provider {
+	case "gemini", "openai", "anthropic", chatGPTMeetingProvider:
+		return meetingBudget{chunkBytes: 64 * 1024, mergeBytes: 96 * 1024, noteBytes: 16 * 1024}
+	default:
+		return meetingBudget{chunkBytes: meetingChunkBytes, mergeBytes: 13 * 1024, noteBytes: 4000}
+	}
+}
+
+type meetingChunk struct {
+	start int
+	text  string
+}
+
 func splitMeetingEvidence(text string, chunkBytes int) []string {
 	var chunks []string
+	for _, chunk := range meetingChunks(text, chunkBytes) {
+		chunks = append(chunks, chunk.text)
+	}
+	return chunks
+}
+
+func meetingChunks(text string, chunkBytes int) []meetingChunk {
+	var chunks []meetingChunk
 	for start := 0; start < len(text); {
 		end := min(len(text), start+chunkBytes)
 		for end < len(text) && !utf8.RuneStart(text[end]) {
@@ -407,7 +443,7 @@ func splitMeetingEvidence(text string, chunkBytes int) []string {
 				}
 			}
 		}
-		chunks = append(chunks, text[start:end])
+		chunks = append(chunks, meetingChunk{start: start, text: text[start:end]})
 		if end == len(text) {
 			break
 		}

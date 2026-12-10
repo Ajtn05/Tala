@@ -86,21 +86,33 @@ func ValidLanguage(language string) bool {
 }
 
 type Settings struct {
-	DefaultModel     string         `json:"defaultModel,omitempty"`
-	AskModel         bool           `json:"askModel,omitempty"`
-	ModelPath        string         `json:"modelPath"`
-	ModelDir         string         `json:"modelDir"`
-	Language         string         `json:"language"`
-	Prompt           string         `json:"prompt"`
-	SkipQuietImports bool           `json:"skipQuietImports,omitempty"`
-	LiveReview       bool           `json:"liveReview,omitempty"`
-	LiveReviewModel  string         `json:"liveReviewModel,omitempty"`
-	MeetingProvider  string         `json:"meetingProvider,omitempty"`
-	MeetingModel     string         `json:"meetingModel,omitempty"`
-	MeetingAccount   string         `json:"meetingAccount,omitempty"`
-	MeetingPrompts   MeetingPrompts `json:"meetingPrompts,omitzero"`
-	MenuBarIcon      bool           `json:"menuBarIcon"`
-	URLAuth          media.URLAuth  `json:"urlAuth,omitempty"`
+	DefaultModel     string            `json:"defaultModel,omitempty"`
+	AskModel         bool              `json:"askModel,omitempty"`
+	ModelPath        string            `json:"modelPath"`
+	ModelDir         string            `json:"modelDir"`
+	Language         string            `json:"language"`
+	Prompt           string            `json:"prompt"`
+	SkipQuietImports bool              `json:"skipQuietImports,omitempty"`
+	LiveReview       bool              `json:"liveReview,omitempty"`
+	LiveReviewModel  string            `json:"liveReviewModel,omitempty"`
+	MeetingProvider  string            `json:"meetingProvider,omitempty"`
+	MeetingModel     string            `json:"meetingModel,omitempty"`
+	MeetingAccount   string            `json:"meetingAccount,omitempty"`
+	MeetingPrompts   MeetingPrompts    `json:"meetingPrompts,omitzero"`
+	CustomTemplates  []MeetingTemplate `json:"customTemplates,omitempty"`
+	SkipCloudConfirm bool              `json:"skipCloudConfirm,omitempty"`
+	AudioDevice      string            `json:"audioDevice,omitempty"`
+	RetainLiveAudio  bool              `json:"retainLiveAudio,omitempty"`
+	MenuBarIcon      bool              `json:"menuBarIcon"`
+	URLAuth          media.URLAuth     `json:"urlAuth,omitempty"`
+}
+
+type MeetingTemplate struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Style       string `json:"style"`
+	Prompt      string `json:"prompt"`
 }
 
 type MeetingPrompts struct {

@@ -33,15 +33,24 @@ type Frame struct {
 // Capture sends frames until stopped. In combined mode emit may be called
 // concurrently. Each frame owns its sample buffer.
 func Capture(ctx context.Context, mode Mode, emit func(Frame) error) error {
+	return CaptureWithOptions(ctx, CaptureOptions{Mode: mode}, emit)
+}
+
+type CaptureOptions struct {
+	Mode             Mode
+	MicrophoneDevice string
+}
+
+func CaptureWithOptions(ctx context.Context, opts CaptureOptions, emit func(Frame) error) error {
 	origin := time.Now()
-	switch mode {
+	switch opts.Mode {
 	case ModeMicrophone:
-		return microphone(ctx, origin, emit)
+		return microphone(ctx, origin, opts.MicrophoneDevice, emit)
 	case ModeSystem:
 		return systemAudio(ctx, origin, emit)
 	case ModeBoth:
 		group, captureCtx := errgroup.WithContext(ctx)
-		group.Go(func() error { return microphone(captureCtx, origin, emit) })
+		group.Go(func() error { return microphone(captureCtx, origin, opts.MicrophoneDevice, emit) })
 		group.Go(func() error { return systemAudio(captureCtx, origin, emit) })
 		return group.Wait()
 	default:

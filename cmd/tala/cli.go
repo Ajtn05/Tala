@@ -78,7 +78,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	f.BoolVar(&o.list, "list", false, "List saved sessions as JSON without loading a model")
 	f.StringVar(&o.export, "export", "", "Export a saved SESSION_ID to stdout without loading a model")
 	f.StringVar(&o.format, "format", "txt", "Stdout format: txt, md, srt, vtt, or json")
-	f.StringVar(&o.textMode, "text-mode", "clean", "Text layout: clean, continuous, timestamps, or sources")
+	f.StringVar(&o.textMode, "text-mode", "clean", "Text layout: clean, continuous, timestamps, sources, meeting, or meeting-original (meeting layouts require --export)")
 	f.BoolVar(&o.singleLine, "single-line", false, "Join plain text into one line (alias for --text-mode continuous)")
 	if err := f.Parse(args); err != nil {
 		return o, err
@@ -151,8 +151,14 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if o.format != "txt" && o.format != "md" && o.format != "srt" && o.format != "vtt" && o.format != "json" {
 		return o, errors.New("--format must be txt, md, srt, vtt, or json")
 	}
-	if o.textMode != "clean" && o.textMode != "continuous" && o.textMode != "timestamps" && o.textMode != "sources" {
-		return o, errors.New("--text-mode must be clean, continuous, timestamps, or sources")
+	switch o.textMode {
+	case "clean", "continuous", "timestamps", "sources":
+	case "meeting", "meeting-original":
+		if o.export == "" || (o.format != "txt" && o.format != "md") {
+			return o, errors.New("meeting text modes require --export with TXT or Markdown format")
+		}
+	default:
+		return o, errors.New("--text-mode must be clean, continuous, timestamps, sources, meeting, or meeting-original")
 	}
 	if len(o.input) > 1 && (o.format == "srt" || o.format == "vtt") {
 		return o, errors.New("export subtitles for one input per invocation so timings belong to a single recording")

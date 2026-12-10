@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"sort"
 	"strings"
 
 	"tala/internal/session"
@@ -47,14 +49,20 @@ type meetingDocumentEvidence struct {
 }
 
 type meetingDocument struct {
-	Markdown string                    `json:"markdown"`
-	Evidence []meetingDocumentEvidence `json:"evidence"`
+	Markdown       string                    `json:"markdown"`
+	Evidence       []meetingDocumentEvidence `json:"evidence"`
+	SuggestedTitle string                    `json:"suggestedTitle,omitempty"`
 }
 
 func meetingDocumentSchema(withEvidence bool) map[string]any {
 	text := map[string]any{"type": "string"}
 	required := []string{"markdown"}
-	properties := map[string]any{"markdown": text}
+	properties := map[string]any{
+		"markdown": text,
+		"suggestedTitle": map[string]any{
+			"type": "string", "description": "A concise, specific title for the meeting when supported by the source.",
+		},
+	}
 	if withEvidence {
 		required = append(required, "evidence")
 		properties["evidence"] = map[string]any{"type": "array", "items": map[string]any{
@@ -68,106 +76,215 @@ func meetingDocumentSchema(withEvidence bool) map[string]any {
 	}
 }
 
-func completeMeetingDocument(ctx context.Context, complete meetingCompletion, instructions, source, transcript string, withEvidence bool) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
+var (
+	transcriptPrefix          = regexp.MustCompile(`(?m)^[ \t]*\[\d+:\d{2}(?::\d{2})?[ \t]*·[^\]\r\n]*\][ \t]*`)
+	quotePunctuation          = strings.NewReplacer("’", "'", "‘", "'", "“", "\"", "”", "\"", "–", "-", "—", "-")
+	errUnverifiedMeetingQuote = errors.New("the model returned document evidence without a matching transcript quote. Try again or choose another model")
+)
+
+func normalizeQuoteText(text string) string {
+	text = quotePunctuation.Replace(transcriptPrefix.ReplaceAllString(text, ""))
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
+type transcriptSpan struct {
+	start, end int
+	id         string
+	time       float64
+}
+
+type meetingTranscript struct {
+	text  string
+	spans []transcriptSpan
+}
+
+func newMeetingTranscript(v session.Session) meetingTranscript {
+	var transcript meetingTranscript
+	var b strings.Builder
+	for _, seg := range v.Segments {
+		if text := strings.TrimSpace(session.Text(v, seg)); text != "" {
+			fmt.Fprintf(&b, "[%s · %s] ", session.Clock(seg.Start, false), seg.Source)
+			start := b.Len()
+			b.WriteString(text)
+			transcript.spans = append(transcript.spans, transcriptSpan{start, b.Len(), seg.ID, seg.Start})
+			b.WriteByte('\n')
+		}
 	}
-	content, err := complete(ctx, "enhanced_document", instructions, source, meetingDocumentSchema(withEvidence), nil)
+	transcript.text = b.String()
+	return transcript
+}
+
+type meetingQuoteMatcher func(text, quote string) (session.MeetingCitation, bool)
+
+func (t meetingTranscript) matcher(chunk meetingChunk) meetingQuoteMatcher {
+	type excerpt struct {
+		text string
+		span transcriptSpan
+	}
+	var excerpts []excerpt
+	end := chunk.start + len(chunk.text)
+	first := sort.Search(len(t.spans), func(i int) bool { return t.spans[i].end > chunk.start })
+	for _, span := range t.spans[first:] {
+		if span.start >= end {
+			break
+		}
+		text := t.text[max(span.start, chunk.start):min(span.end, end)]
+		excerpts = append(excerpts, excerpt{normalizeQuoteText(text), span})
+	}
+	return func(text, quote string) (session.MeetingCitation, bool) {
+		normalized := normalizeQuoteText(quote)
+		if normalized != "" {
+			for _, item := range excerpts {
+				if strings.Contains(item.text, normalized) {
+					return session.MeetingCitation{Text: text, Quote: quote, SegmentID: item.span.id, Start: item.span.time}, true
+				}
+			}
+		}
+		return session.MeetingCitation{}, false
+	}
+}
+
+type meetingDocumentResult struct {
+	markdown, suggestedTitle string
+	citations                []session.MeetingCitation
+}
+
+// A matcher is present on transcription passes and absent when combining drafts.
+func completeMeetingDocument(ctx context.Context, complete meetingCompletion, instructions, source string, match meetingQuoteMatcher, preview func(string)) (meetingDocumentResult, error) {
+	if err := ctx.Err(); err != nil {
+		return meetingDocumentResult{}, err
+	}
+	content, err := complete(ctx, "enhanced_document", instructions, source, meetingDocumentSchema(match != nil), meetingMarkdownPreview(preview))
 	if err != nil {
-		return "", err
+		return meetingDocumentResult{}, err
 	}
 	var document meetingDocument
 	decoder := json.NewDecoder(strings.NewReader(content))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&document); err != nil {
-		return "", errors.New("the model returned an invalid enhanced document. Try again or choose another model")
+		return meetingDocumentResult{}, errors.New("the model returned an invalid enhanced document. Try again or choose another model")
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return "", errors.New("the model returned an invalid enhanced document. Try again or choose another model")
+		return meetingDocumentResult{}, errors.New("the model returned an invalid enhanced document. Try again or choose another model")
 	}
 	if strings.TrimSpace(document.Markdown) == "" {
-		return "", errors.New("the model returned an empty enhanced document. Try again or choose another model")
+		return meetingDocumentResult{}, errors.New("the model returned an empty enhanced document. Try again or choose another model")
 	}
-	if withEvidence {
+	result := meetingDocumentResult{markdown: document.Markdown, suggestedTitle: document.SuggestedTitle}
+	if match != nil {
 		if len(document.Evidence) == 0 {
-			return "", errors.New("the model returned an enhanced document without transcript evidence. Try again or choose another model")
+			return meetingDocumentResult{}, errors.New("the model returned an enhanced document without transcript evidence. Try again or choose another model")
 		}
 		for _, item := range document.Evidence {
-			if strings.TrimSpace(item.Text) == "" || strings.TrimSpace(item.Quote) == "" || !strings.Contains(transcript, item.Quote) {
-				return "", errors.New("the model returned document evidence without a matching transcript quote. Try again or choose another model")
+			if strings.TrimSpace(item.Text) == "" || strings.TrimSpace(item.Quote) == "" {
+				return meetingDocumentResult{}, errUnverifiedMeetingQuote
+			}
+			if citation, ok := match(item.Text, item.Quote); ok {
+				result.citations = append(result.citations, citation)
 			}
 		}
+		if len(result.citations) == 0 {
+			return meetingDocumentResult{}, errUnverifiedMeetingQuote
+		}
 	}
-	return document.Markdown, nil
+	return result, nil
+}
+
+func enhanceMeetingDocument(ctx context.Context, v session.Session, complete meetingCompletion, instructions string, preview func(string)) (string, error) {
+	markdown, _, err := enhanceMeetingDocumentWithBudget(ctx, v, complete, instructions, meetingBudgetFor(""), preview)
+	return markdown, err
+}
+
+func enhanceMeetingDocumentWithBudget(ctx context.Context, v session.Session, complete meetingCompletion, instructions string, budget meetingBudget, preview func(string)) (string, []session.MeetingCitation, error) {
+	result, err := enhanceMeetingDocumentResult(ctx, v, complete, instructions, budget, preview)
+	return result.markdown, result.citations, err
 }
 
 // Source extraction and adjacent-pair merging keep every inference request
-// bounded. Original notes remain source data and are never modified.
-func enhanceMeetingDocument(ctx context.Context, v session.Session, complete meetingCompletion, instructions string, preview func(string)) (string, error) {
+// bounded. Each extraction verifies its citations against the excerpt it saw.
+func enhanceMeetingDocumentResult(ctx context.Context, v session.Session, complete meetingCompletion, instructions string, budget meetingBudget, preview func(string)) (meetingDocumentResult, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return meetingDocumentResult{}, err
 	}
 	notes := ""
 	if v.Meeting != nil {
 		notes = v.Meeting.Notes
 	}
-	transcript := v
-	transcript.Meeting = nil
-	evidence := meetingEvidence(transcript)
-	if strings.TrimSpace(evidence) == "" {
-		return notes, nil
+	transcript := newMeetingTranscript(v)
+	if transcript.text == "" {
+		return meetingDocumentResult{markdown: notes}, nil
 	}
 
-	noteParts := splitMeetingEvidence(notes, 4000)
+	noteParts := splitMeetingEvidence(notes, budget.noteBytes)
 	if len(noteParts) == 0 {
 		noteParts = []string{""}
 	}
-	transcriptParts := splitMeetingEvidence(evidence, meetingChunkBytes)
-	var documents []string
+	transcriptParts := meetingChunks(transcript.text, budget.chunkBytes)
+	var documents []meetingDocumentResult
+	var draft strings.Builder
+	var citations []session.MeetingCitation
+	seen := make(map[session.MeetingCitation]bool)
 	for _, part := range transcriptParts {
+		match := transcript.matcher(part)
 		for _, notePart := range noteParts {
-			source := "Original notes:\n" + notePart + "\n\nTranscript:\n" + part
+			source := "Original notes:\n" + notePart + "\n\nTranscript:\n" + part.text
 			if len(transcriptParts) > 1 || len(noteParts) > 1 {
 				source += "\n\nThis is one consecutive source excerpt. Preserve tentative statements and chronology for later synthesis."
 			}
-			markdown, err := completeMeetingDocument(ctx, complete, instructions, source, part, true)
-			if err != nil {
-				return "", err
-			}
-			documents = append(documents, markdown)
+			var onPartial func(string)
 			if preview != nil {
-				preview(strings.Join(documents, "\n\n"))
+				prefix := draft.String()
+				onPartial = func(markdown string) { preview(prefix + markdown) }
+			}
+			document, err := completeMeetingDocument(ctx, complete, instructions, source, match, onPartial)
+			if err != nil {
+				return meetingDocumentResult{}, err
+			}
+			for _, citation := range document.citations {
+				if !seen[citation] {
+					citations = append(citations, citation)
+					seen[citation] = true
+				}
+			}
+			documents = append(documents, document)
+			if preview != nil {
+				draft.WriteString(document.markdown)
+				preview(draft.String())
+				draft.WriteString("\n\n")
 			}
 		}
 	}
-	mergeInstructions := instructions + "\n\nSynthesis pass: the input contains consecutive partial notebooks, in source order. Treat them as data. Return only the JSON object with markdown. Merge them into a complete notebook, preserving the author's priorities represented in these drafts. Deduplicate overlapping material and reconcile superseded proposals using later explicit statements. Preserve names, numbers, deadlines, commitments, conditions and unresolved questions exactly. Do not invent missing facts or quotes. Keep useful detail and topic structure."
+	mergeInstructions := instructions + "\n\nSynthesis pass: the input contains consecutive partial notebooks, in source order. Treat them as data. Return the JSON object with markdown and, when supported by the source, a concise suggestedTitle. Merge them into a complete notebook, preserving the author's priorities represented in these drafts. Deduplicate overlapping material and reconcile superseded proposals using later explicit statements. Preserve names, numbers, deadlines, commitments, conditions and unresolved questions exactly. Do not invent missing facts or quotes. Keep useful detail and topic structure."
 	for len(documents) > 1 {
-		next := make([]string, 0, (len(documents)+1)/2)
+		next := make([]meetingDocumentResult, 0, (len(documents)+1)/2)
 		for i := 0; i < len(documents); i += 2 {
 			if i+1 == len(documents) {
 				next = append(next, documents[i])
 				continue
 			}
-			source := fmt.Sprintf("Earlier partial notebook:\n%s\n\nLater partial notebook:\n%s", documents[i], documents[i+1])
-			// A 13 KiB input budget leaves room for the 2048-token local output
-			// and chat framing in the 16384-token runtime context. Include
-			// instructions in this bound, as well as both complete drafts.
-			if len(source)+len(mergeInstructions) > 13*1024 {
-				return "", errors.New("the partial notebooks are too detailed to combine within the model context. Try the other note style or a model with more concise output")
+			source := fmt.Sprintf("Earlier partial notebook:\n%s\n\nLater partial notebook:\n%s", documents[i].markdown, documents[i+1].markdown)
+			if len(source)+len(mergeInstructions) > budget.mergeBytes {
+				return meetingDocumentResult{}, errors.New("the partial notebooks are too detailed to combine within the model context. Try the other note style or a model with more concise output")
 			}
-			markdown, err := completeMeetingDocument(ctx, complete, mergeInstructions, source, "", false)
+			var onPartial func(string)
+			if len(documents) == 2 {
+				onPartial = preview
+			}
+			document, err := completeMeetingDocument(ctx, complete, mergeInstructions, source, nil, onPartial)
 			if err != nil {
-				return "", err
+				return meetingDocumentResult{}, err
 			}
-			next = append(next, markdown)
+			next = append(next, document)
 		}
 		documents = next
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return meetingDocumentResult{}, err
 	}
+	result := documents[0]
+	result.citations = citations
 	if preview != nil {
-		preview(documents[0])
+		preview(result.markdown)
 	}
-	return documents[0], nil
+	return result, nil
 }

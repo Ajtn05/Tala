@@ -152,3 +152,34 @@ func TestCLIWaitHandlesTerminalSnapshotAndMissingModel(t *testing.T) {
 		t.Fatalf("diagnostic: %s %v", out.String(), err)
 	}
 }
+
+func TestCLIExportMeetingNotes(t *testing.T) {
+	dir := t.TempDir()
+	store := &session.Store{Dir: dir}
+	v, err := store.CreateBlankMeeting("Project launch", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveMeetingNotes(v.ID, "Original outline"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveMeetingSummary(v.ID, "Enhanced notebook", "model", ""); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string]string{"meeting": "Enhanced notebook", "meeting-original": "Original outline"} {
+		var out, stderr bytes.Buffer
+		code := run([]string{"--output", dir, "--export", v.ID, "--text-mode", mode, "--format", "md"}, &out, &stderr)
+		if code != 0 || !strings.HasPrefix(out.String(), "# Project launch\n") || !strings.HasSuffix(out.String(), want+"\n") {
+			t.Fatalf("mode %s returned %d, %q, %q", mode, code, out.String(), stderr.String())
+		}
+	}
+	for _, args := range [][]string{
+		{"--record", "--text-mode", "meeting"},
+		{"--transcribe", "input.wav", "--text-mode", "meeting-original"},
+		{"--export", v.ID, "--format", "srt", "--text-mode", "meeting"},
+	} {
+		if _, err := parseOptions(args, io.Discard); err == nil || !strings.Contains(err.Error(), "require --export") {
+			t.Fatalf("parse %v: %v", args, err)
+		}
+	}
+}

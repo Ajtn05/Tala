@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 var errIncompleteMeeting = errors.New("incomplete meeting response")
@@ -45,7 +49,7 @@ func readMeetingStream(body io.Reader, decode meetingEventDecoder, preview func(
 			return "", errIncompleteMeeting
 		}
 		output.WriteString(text)
-		if preview != nil && strings.ContainsAny(text, `"}]`) {
+		if preview != nil && text != "" {
 			preview(output.String())
 		}
 		if done && strings.TrimSpace(output.String()) != "" {
@@ -158,6 +162,128 @@ func claudeMeetingEvents() meetingEventDecoder {
 	}
 }
 
+func meetingMarkdownPreview(publish func(string)) func(string) {
+	return meetingStringPreview("markdown", publish)
+}
+
+// meetingStringPreview reads a top-level JSON string from cumulative stream output.
+func meetingStringPreview(field string, publish func(string)) func(string) {
+	if publish == nil {
+		return nil
+	}
+	var decoded strings.Builder
+	offset := 0
+	finished := false
+	return func(content string) {
+		if finished {
+			return
+		}
+		if offset == 0 {
+			offset = meetingStringOffset(content, field)
+			if offset == 0 {
+				return
+			}
+		}
+		previous := decoded.Len()
+		for offset < len(content) {
+			rest := content[offset:]
+			if rest[0] == '"' {
+				finished = true
+				break
+			}
+			var r rune
+			var size int
+			if rest[0] == '\\' {
+				r, size = meetingStringEscape(rest)
+			} else if utf8.FullRuneInString(rest) {
+				r, size = utf8.DecodeRuneInString(rest)
+			}
+			if size <= 0 {
+				finished = size < 0
+				break
+			}
+			decoded.WriteRune(r)
+			offset += size
+		}
+		if decoded.Len() != previous {
+			publish(decoded.String())
+		}
+	}
+}
+
+func meetingStringOffset(content, field string) int {
+	decoder := json.NewDecoder(strings.NewReader(content))
+	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
+		return 0
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return 0
+		}
+		if key == field {
+			start := int(decoder.InputOffset())
+			rest := strings.TrimLeft(content[start:], " \r\n\t")
+			if rest, ok := strings.CutPrefix(rest, ":"); ok {
+				rest = strings.TrimLeft(rest, " \r\n\t")
+				if strings.HasPrefix(rest, "\"") {
+					return len(content) - len(rest) + 1
+				}
+			}
+			return 0
+		}
+		if err := decoder.Decode(new(json.RawMessage)); err != nil {
+			return 0
+		}
+	}
+	return 0
+}
+
+// A zero size waits for more input. A negative size stops a malformed preview.
+func meetingStringEscape(s string) (rune, int) {
+	if len(s) < 2 {
+		return 0, 0
+	}
+	switch s[1] {
+	case '"', '\\', '/':
+		return rune(s[1]), 2
+	case 'b':
+		return '\b', 2
+	case 'f':
+		return '\f', 2
+	case 'n':
+		return '\n', 2
+	case 'r':
+		return '\r', 2
+	case 't':
+		return '\t', 2
+	case 'u':
+		if len(s) < 6 {
+			return 0, 0
+		}
+		value, err := strconv.ParseUint(s[2:6], 16, 16)
+		if err != nil {
+			return 0, -1
+		}
+		r := rune(value)
+		if !utf16.IsSurrogate(r) {
+			return r, 6
+		}
+		if r < 0xDC00 && (strings.HasPrefix(s[6:], "\\u") || strings.HasPrefix("\\u", s[6:])) {
+			if len(s) < 12 {
+				return 0, 0
+			}
+			low, err := strconv.ParseUint(s[8:12], 16, 16)
+			if err == nil && low >= 0xDC00 && low <= 0xDFFF {
+				return utf16.DecodeRune(r, rune(low)), 12
+			}
+		}
+		return unicode.ReplacementChar, 6
+	default:
+		return 0, -1
+	}
+}
+
 // Preview complete strings and list entries from a JSON object that is still
 // arriving. Final decoding separately requires the entire response and schema.
 func meetingJSONPreview[T any](publish func(T)) func(string) {
@@ -165,7 +291,13 @@ func meetingJSONPreview[T any](publish func(T)) func(string) {
 		return nil
 	}
 	var last []byte
+	previousLength := 0
 	return func(content string) {
+		tail := content[min(previousLength, len(content)):]
+		previousLength = len(content)
+		if !strings.ContainsAny(tail, `"}]`) {
+			return
+		}
 		decoder := json.NewDecoder(strings.NewReader(content))
 		if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
 			return
