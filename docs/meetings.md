@@ -6,16 +6,16 @@ The meeting workflow centers the user's written notes. Write in the notebook and
 
 ## Use the workspace
 
-1. On macOS, open **Record**, select a transcription model, and choose **Start meeting**. This captures microphone and system audio together.
-2. Write in **Your notes** while transcription runs in the background. **Save notes** commits them to the session. Unsaved drafts remain local across navigation and restarts.
-3. Stop recording and choose **Enhance notes**. Download Qwen from the workspace if needed, or select a hosted provider in **Settings → Meeting notes**. Open **Enhanced notes · live** to watch complete notes appear as the model works. You can keep writing in **Your notes** while the preview updates.
-4. When enhancement finishes, review, edit, copy, or export the saved version. Canceling or an error clears the live preview and leaves the previous saved notes available. Choose **Show transcript** in the bar at the bottom of the session to review, correct, or export the transcript.
+1. On macOS, open **Meeting note → Blank note** or **Start + record** (with a recording model selected) to start a meeting session. You can also start and **Pause**/**Resume** recording inside any blank or existing meeting draft.
+2. Write in **Your notes** while transcription runs in the background. Indentation (`Tab`/`Shift+Tab`), list continuation (`Enter`), `[MM:SS]` timestamp insertion (`⌘T`), and debounced autosave keep drafts safe across navigation and restarts.
+3. Choose a built-in or custom template, then click **Enhance notes**. Cloud providers (Google Gemini, OpenAI, Anthropic Claude, or a connected ChatGPT plan) can enhance or answer **Ask Tala** requests while live Whisper recording is active; local **Qwen3.5 4B Q4** runs after capture stops.
+4. In **Enhanced notes**, click any transcript citation chip to open **Split** view and highlight the source segment, revert between saved versions in the version picker, toggle task checkboxes interactively, or use **Copy rich text** / **Copy Markdown** / **Export Markdown…**. You can switch to **Notes**, **Split**, or **Transcript** at any time; file and live transcription sessions still open in full-height **Transcript** mode by default.
 
 The notebook also works on existing sessions, including file and URL imports. Enhancement preserves original note lines, headings, and their order, adding relevant details under those notes. With no written notes, Tala creates an overview and organizes the transcript's substantive points, decisions, actions, and open questions. The default prompt asks the model for plain text in each field, and Tala adds the headings and bullets. Failed or canceled enhancement preserves the last saved version. Changes to original notes or corrected transcript text mark an older enhancement as out of date.
 
 Write Markdown in either notebook and choose **Preview Markdown** to see headings, emphasis, lists, checkboxes, tables, links, quotes, and code. The preview can show unsaved edits. **Copy notes** and **Export Markdown…** preserve the Markdown source. Change task checkboxes in the editor with `- [ ]` and `- [x]`. Preview links open in your default browser, and image references show their alt text.
 
-Use **Back** at the top of a transcript to return to the view you opened it from. Transcripts restored at launch return to **History**.
+Use **Back** at the top of a session to return to the view you opened it from (restored sessions return to **Sessions**), and use the folder pill beneath the title to organize notes by folder.
 
 ## Customize the prompts
 
