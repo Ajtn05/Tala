@@ -15,24 +15,24 @@
 </p>
 
 <p align="center">
-  <a href="#new-in-tala-160">What’s new</a> ·
+  <a href="#new-in-tala-161">What’s new</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
 Tala is free, open source, and runs **Whisper locally** on macOS and Linux. After the initial model download, live recording and local-file transcription work offline. The macOS app can also enhance meeting notes offline after a separate model download.
 
-## New in Tala 1.6.0
+## New in Tala 1.6.1
 
-Home opens directly with three minimalist actions: **Meeting note** (**Blank note** or **Start + record**), **Record transcript**, and **Import** for files or supported links.
+Home opens directly with a single minimalist command bar (**Meeting**, **Record**, inline media link **Fetch**, and **Files**) above your full searchable **Sessions** list and a minimizable corner **Queue** dock.
 
-[![Tala’s Record and Import options above a list of recent sessions](docs/screenshots/home.png)](docs/screenshots/home.png)
+[![Tala’s Home command bar above the searchable Sessions list and floating corner Queue dock](docs/screenshots/home.png)](docs/screenshots/home.png)
 
-- Switch between **Notes**, **Split**, and full-height **Transcript** views in the same workspace while keeping dedicated transcription sessions clean and transcript-first.
-- Take outlines with `Tab`/`Shift+Tab` indentation, `⌘T` timestamps, interactive task checkboxes, debounced autosave, meeting templates, clickable transcript citations, version history revert, and **Ask Tala** Q&A/recipes.
-- Select a specific microphone, pause and resume live capture with live Mic/System meters, search inline across transcripts with context preserved, and run cloud enhancements or **Ask Tala** without blocking Whisper recording.
+- Switch cleanly between **Notes**, **Split**, and full-height **Transcript** modes using a segmented view switcher, with a unified fixed **Copy** and **Export** bottom bar that adapts its menus to the active view.
+- Enjoy built-in themed dropdown menus across Home, Sessions, and Settings (matching all six light and dark color schemes) alongside Plus Jakarta Sans typography and a streamlined top header.
+- Take outlines with `Tab`/`Shift+Tab` indentation, `⌘T` timestamps, interactive task checkboxes, debounced autosave, meeting templates, clickable transcript citations, version history revert, **Ask Tala** Q&A/recipes, and concurrent cloud enhancement during live capture.
 
-[Meeting notes guide](docs/meetings.md) · [1.6.0 release notes](docs/releases/v1.6.0.md) · [Earlier releases](https://github.com/Ajtn05/Tala/releases)
+[Meeting notes guide](docs/meetings.md) · [1.6.1 release notes](docs/releases/v1.6.1.md) · [Earlier releases](https://github.com/Ajtn05/Tala/releases)
 
 ## What you can do
 
@@ -63,7 +63,7 @@ Tala includes FFmpeg, ffprobe, and yt-dlp. Once Whisper is set up, you can impor
 
 1. **Install Tala.** Open `Tala.dmg` and drag Tala to Applications on macOS 14.2 or later. If macOS blocks the ad-hoc signed app, use **System Settings → Privacy & Security → Open Anyway**.
 2. **Set up Whisper.** In **Settings → Models**, download **Everyday & live** (Whisper Large v3 Turbo Q5, about 547 MiB), or choose an existing supported file. Tala verifies each model before use.
-3. **Make a transcript.** On **Home**, start a **Meeting note**, **Record transcript**, or **Import**. Grant audio capture and Documents access when macOS prompts you.
+3. **Make a transcript.** On **Home**, click **Meeting**, **Record**, paste a link and click **Fetch**, or choose **Files**. Grant audio capture and Documents access when macOS prompts you.
 
 On macOS, transcripts live in `~/Documents/Tala/`. Settings and model downloads live in `~/Library/Application Support/Tala/`.
 
@@ -83,15 +83,15 @@ The Linux CLI uses XDG data and config directories. On either platform, use `TAL
 
 ### Record → review → export
 
-Choose **Microphone only**, **System audio only**, or **Microphone + system audio**, then start recording. Stop to finish the transcript. In the viewer, search with **⌘F**, hover or focus a segment to **Edit**, and use **Copy transcript** or **Export transcript…** beneath the transcript. Corrections can be restored to their original text.
+Choose **Mic + system**, **Mic only**, or **System only**, then click **Record**. Stop to finish the transcript. In the viewer, search with **⌘F**, hover or focus a segment to **Edit**, and use the fixed **Copy transcript** or **Export** menu beneath the transcript. Corrections can be restored to their original text.
 
 ### Capture a meeting and write notes
 
-On macOS, open **Meeting note → Blank note** (and optionally start recording inside the note) or **Start + record** to capture your microphone and system audio while you write. Use `Tab`/`Shift+Tab` to indent lists, `Enter` to continue items or tasks, `⌘T` to insert `[MM:SS]` timestamps, and **Pause**/**Resume** during live recording. Notes autosave locally with crash recovery.
+On macOS, click **Meeting** to open a meeting notebook (and click **Start recording** inside the session whenever you want to capture microphone and system audio while you write). Use `Tab`/`Shift+Tab` to indent lists, `Enter` to continue items or tasks, `⌘T` to insert `[MM:SS]` timestamps, and **Pause**/**Resume** during live recording. Notes autosave locally with crash recovery.
 
 Choose a meeting template (or your own custom template) and click **Enhance notes** — while live recording runs if using a cloud provider, or after recording when using local **Qwen3.5 4B Q4**. **Enhanced notes** preserves your outline and attaches clickable transcript citations that jump into **Split** view on the matching segment, plus version history so you can revert to prior drafts. Use **Ask Tala** below the notebook for follow-up emails, action items, Slack recaps, key decisions, or custom questions.
 
-Use **Preview Markdown** with interactive checklists, **Copy rich text**, **Copy Markdown**, or **Export Markdown…** to share either version, or switch to **Split** or **Transcript** view to search (`⌘F`) and edit transcript segments directly. See the [meeting notes guide](docs/meetings.md) for provider setup, templates, and CLI meeting exports.
+Use **Preview Markdown** with interactive checklists and the fixed **Copy** / **Export** footer to share rich text, Markdown, or transcript formats, or switch to **Split** or **Transcript** view to search (`⌘F`) and edit transcript segments directly. See the [meeting notes guide](docs/meetings.md) for provider setup, templates, and CLI meeting exports.
 
 ### Review wording while recording
 
