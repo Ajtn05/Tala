@@ -15,14 +15,18 @@
 </p>
 
 <p align="center">
-  <a href="#new-in-tala-161">What’s new</a> ·
+  <a href="#new-in-tala-162">What’s new</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
 Tala is free, open source, and runs **Whisper locally** on macOS and Linux. After the initial model download, live recording and local-file transcription work offline. The macOS app can also enhance meeting notes offline after a separate model download.
 
-## New in Tala 1.6.1
+## New in Tala 1.6.2
+
+Tala 1.6.2 fixes YouTube imports that failed with “Requested format is not available.” The macOS and Linux packages include yt-dlp 2026.12.12. [1.6.2 release notes](docs/releases/v1.6.2.md)
+
+### Highlights from Tala 1.6.1
 
 Home opens directly with a single minimalist command bar (**Meeting**, **Record**, inline media link **Fetch**, and **Files**) above your full searchable **Sessions** list and a minimizable corner **Queue** dock.
 

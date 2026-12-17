@@ -8,7 +8,7 @@ mkdir -p "$tools" "$notices" "$cache"
 
 # Pin both the upstream versions and the bytes used for release builds.
 ffmpeg_version=9.0.2
-yt_dlp_version=2026.10.26
+yt_dlp_version=2026.12.12
 deno_version=v2.9.8
 ffmpeg_flags=(--disable-autodetect --disable-doc --disable-ffplay --enable-zlib --enable-version3)
 case "$(uname -s)-$(uname -m)" in
@@ -16,7 +16,7 @@ case "$(uname -s)-$(uname -m)" in
         export MACOSX_DEPLOYMENT_TARGET=14.2
         ffmpeg_flags+=(--enable-securetransport)
         yt_dlp_asset=yt-dlp_macos
-        yt_dlp_sha=0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa
+        yt_dlp_sha=1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619
         deno_asset=deno-aarch64-apple-darwin.zip
         deno_sha=9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e
         jobs="$(sysctl -n hw.ncpu)"
@@ -24,7 +24,7 @@ case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)
         ffmpeg_flags+=(--enable-openssl)
         yt_dlp_asset=yt-dlp_linux
-        yt_dlp_sha=767ba9dce7052aa196f8b12652f433d76de128ba168966fa84b6394d5e6c6795
+        yt_dlp_sha=57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a
         deno_asset=deno-x86_64-unknown-linux-gnu.zip
         deno_sha=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
         jobs="$(nproc)"
@@ -74,7 +74,7 @@ fetch "$yt_dlp_binary" "$yt_dlp_sha" "$yt_dlp_url/$yt_dlp_asset"
 install -m 755 "$yt_dlp_binary" "$tools/yt-dlp"
 yt_dlp_raw="https://raw.githubusercontent.com/yt-dlp/yt-dlp/$yt_dlp_version"
 fetch "$cache/yt-dlp-$yt_dlp_version-LICENSE" 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c "$yt_dlp_raw/LICENSE"
-fetch "$cache/yt-dlp-$yt_dlp_version-THIRD_PARTY_LICENSES.txt" 472aefe951c7db35e1657c1d13fd337140511ed6f2b329205105ad441c5a02b7 "$yt_dlp_raw/THIRD_PARTY_LICENSES.txt"
+fetch "$cache/yt-dlp-$yt_dlp_version-THIRD_PARTY_LICENSES.txt" 510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584 "$yt_dlp_raw/THIRD_PARTY_LICENSES.txt"
 cp "$cache/yt-dlp-$yt_dlp_version-LICENSE" "$notices/yt-dlp-LICENSE.txt"
 cp "$cache/yt-dlp-$yt_dlp_version-THIRD_PARTY_LICENSES.txt" "$notices/yt-dlp-THIRD_PARTY_LICENSES.txt"
 
