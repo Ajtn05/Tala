@@ -18,6 +18,17 @@
         <header class="app-header">
           <div class="brand"><span class="mark">/*LOGO*/</span>Tala</div>
           <div class="header-actions">
+            <button id="active-recording" hidden><span class="dot"></span><span class="active-recording-label">Recording</span><span class="recording-link"> · Open</span></button>
+            <span id="activity" role="status"></span>
+            <button
+              id="nav-settings"
+              data-nav="settings"
+              title="Settings"
+              aria-label="Settings"
+              aria-pressed="false"
+            >
+              <span class="nav-icon" data-icon="settings" aria-hidden="true"></span>
+            </button>
             <button
               id="pin"
               class="pin-button"
@@ -29,25 +40,8 @@
             </button>
           </div>
         </header>
-        <div class="workspace-bar">
-          <nav aria-label="Workspace">
-            <button data-nav="new" title="Home (⌘N)">
-              <span class="nav-icon" data-icon="plus" aria-hidden="true"></span>Home
-            </button>
-            <button data-nav="history">
-              <span class="nav-icon" data-icon="file" aria-hidden="true"></span>Sessions
-            </button>
-            <button data-nav="queue" hidden>
-              <span class="nav-icon" data-icon="queue" aria-hidden="true"></span>Queue<span id="queue-count" class="count"></span>
-            </button>
-            <button data-nav="settings">
-              <span class="nav-icon" data-icon="settings" aria-hidden="true"></span>Settings
-            </button>
-          </nav>
-          <button id="active-recording" hidden><span class="dot"></span><span class="active-recording-label">Recording</span><span class="recording-link"> · Open</span></button>
-          <span id="activity" role="status"></span>
-        </div>
         <div id="content" tabindex="-1"></div>
+        <aside id="queue-dock" class="queue-dock" aria-label="Processing queue" hidden></aside>
         <footer id="session-tools" hidden></footer>
       </main>
     </div>

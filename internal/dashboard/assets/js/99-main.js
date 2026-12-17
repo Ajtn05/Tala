@@ -1,7 +1,10 @@
 $("#dismiss-error").onclick = () => ($("#error").hidden = true);
 document
   .querySelectorAll("[data-nav]")
-  .forEach((b) => (b.onclick = () => navigate(b.dataset.nav)));
+  .forEach((b) => (b.onclick = () => navigate(b.dataset.nav === "settings" && view === "settings" ? "new" : b.dataset.nav)));
+if ($("#nav-settings")) {
+  $("#nav-settings").onclick = () => navigate(view === "settings" ? "new" : "settings");
+}
 $("#active-recording").onclick = () => openSession(state.live.sessionId);
 $("#pin").onclick = async () => {
   try {
@@ -41,13 +44,43 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   action("droppedFiles");
 });
-window.addEventListener("blur", clearFileDrag);
+window.addEventListener("blur", () => {
+  clearFileDrag();
+  closeCustomSelect(false);
+  closeFooterMenus(false);
+});
+window.addEventListener("resize", () => {
+  closeCustomSelect(false);
+  closeFooterMenus(false);
+});
+document.addEventListener("mousedown", (event) => {
+  if (event.button && event.button !== 0) return;
+  if (customSelectMenu && !customSelectMenu.hidden && customSelectMenu.contains?.(event.target)) return;
+  const select = findCustomSelect(event.target);
+  if (select && !select.disabled) {
+    event.preventDefault();
+    select.focus?.({ preventScroll: true });
+    if (activeSelect === select) closeCustomSelect(false);
+    else openCustomSelect(select);
+    return;
+  }
+  if (activeSelect) closeCustomSelect(false);
+});
+document.addEventListener("scroll", (event) => {
+  if (activeSelect && (!customSelectMenu || !customSelectMenu.contains?.(event.target))) closeCustomSelect(false);
+}, true);
 document.addEventListener("pointerdown", (event) => {
   const actions = $("#notebook-session-actions[open]");
   if (actions && !actions.contains(event.target)) actions.open = false;
+  if (openFooterMenuKind) {
+    const wrap = $(`#footer-${openFooterMenuKind}-wrap`);
+    if (wrap && !wrap.contains(event.target)) closeFooterMenus(false);
+  }
 });
 document.addEventListener("keydown", (e) => {
   if ($("#walkthrough")?.open) return;
+  if (handleCustomSelectKeydown(e)) return;
+  if (handleFooterMenuKeydown(e)) return;
   if (e.metaKey && e.key.toLowerCase() === "n") {
     e.preventDefault();
     navigate("new");
@@ -59,13 +92,17 @@ document.addEventListener("keydown", (e) => {
       $("#transcript-search").focus();
     }
     else {
-      if (view !== "history") navigate("history");
-      $("#history-query").focus();
+      if (view !== "new") navigate("new");
+      $("#history-query")?.focus();
     }
   }
   if (e.key === "Escape") {
     const actions = $("#notebook-session-actions");
     if (actions?.open) closeNotebookActions(actions);
+    if (queueExpanded) {
+      queueExpanded = false;
+      renderQueueDock();
+    }
     $("#error").hidden = true;
   }
 });
@@ -87,7 +124,7 @@ function showFirstRunWalkthrough(snapshot) {
   const steps = [
     ["mic", "Record or take meeting notes", "Start a transcript, open a blank meeting note, or take notes while recording."],
     ["import", "Import audio or video", "Choose a file, paste a link, or drop media onto Tala."],
-    ["file", "Find your work", "Open Sessions to search your transcripts and meeting notes."],
+    ["file", "Find your work", "Search, filter, and group all of your transcripts and meeting notes right from Home."],
   ];
   const previousFocus = document.activeElement;
   const heading = $("#walkthrough-step-title");

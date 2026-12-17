@@ -52,6 +52,7 @@ function updateImportAvailability() {
       ? `Some imports need media tools. <button class="text-button" id="import-settings">Set up in Settings</button>`
       : "Checking import availability…";
     if ($("#import-settings")) $("#import-settings").onclick = () => navigate("settings", "media");
+    syncHomeImport();
   }
   if ($("#choose-files")) $("#choose-files").disabled = !report.file?.ready;
   syncURLButton();
@@ -108,6 +109,7 @@ function bindImportControls() {
     $("#url-error").hidden = true;
     $("#media-url").setAttribute("aria-invalid", "false");
     syncURLButton();
+    syncHomeImport();
   };
 }
 async function setFiles(paths) {
@@ -147,6 +149,7 @@ function renderFiles() {
           renderFiles();
         }),
     );
+  syncHomeImport();
   $("#file-actions").innerHTML = files.length
     ? `<div class="import-actions"><span class="muted">${files.length} file${files.length === 1 ? "" : "s"} selected</span>${modelPicker("files", enqueuingFiles)}<button id="enqueue-files" class="primary" ${!filesReady() || !canUseModel("files") ? "disabled" : ""}>${enqueuingFiles ? "Adding…" : "Add to queue"}</button></div>`
     : "";
@@ -170,7 +173,8 @@ function renderFiles() {
         }
         if (!files.length) {
           modelChoices.files = "";
-          if (view === "new") navigate("queue");
+          queueExpanded = true;
+          renderQueueDock();
         }
       } catch (e) {
         error(e);
@@ -188,6 +192,7 @@ async function fetchURL() {
     $("#url-error").textContent = "Enter a full link starting with https:// or http://.";
     $("#url-error").hidden = false;
     $("#media-url").setAttribute("aria-invalid", "true");
+    syncHomeImport();
     $("#media-url").focus();
     return;
   }
@@ -195,7 +200,10 @@ async function fetchURL() {
   fetchURL.pending = true;
   syncURLButton();
   try {
-    if (view === "new") $("#url-error").hidden = true;
+    if (view === "new") {
+      $("#url-error").hidden = true;
+      syncHomeImport();
+    }
     const result = await rpc("metadata", raw);
     if (version !== urlVersion) return;
     urlMeta = result;
@@ -210,6 +218,7 @@ async function fetchURL() {
       } else if (view === "new") {
         $("#url-error").textContent = e.message;
         $("#url-error").hidden = false;
+        syncHomeImport();
       } else error(e);
     }
   } finally {
@@ -221,7 +230,7 @@ function syncURLButton() {
   const button = $("#fetch-url");
   if (!button) return;
   button.disabled = !state.dependencies.url?.ready || !!fetchURL.pending || !urlDraft.trim();
-  button.textContent = fetchURL.pending ? "Fetching…" : "Fetch details";
+  button.textContent = fetchURL.pending ? "Fetching…" : "Fetch";
 }
 function renderURL() {
   if (!urlMeta || !$("#url-details")) return;
@@ -255,7 +264,8 @@ function renderURL() {
         urlVersion++;
         modelChoices.url = "";
         retainMedia = false;
-        if (view === "new") navigate("queue");
+        queueExpanded = true;
+        renderQueueDock();
       }
     } catch (e) {
       error(e);
@@ -365,8 +375,10 @@ function bindSignInHelper() {
     $("#url-sign-in-return").onclick = () => {
       const jobId = authRecovery.jobId;
       if (jobId) {
-        navigate("queue");
-        [...content.querySelectorAll("[data-retry]")].find((button) => button.dataset.retry === jobId)?.focus();
+        queueExpanded = true;
+        navigate("new");
+        renderQueueDock();
+        [...($("#queue-dock")?.querySelectorAll("[data-retry]") || [])].find((button) => button.dataset.retry === jobId)?.focus();
       } else {
         navigate("new", "import");
         $("#media-url").focus();
@@ -424,51 +436,152 @@ function bindSignInHelper() {
     }
   };
 }
-function renderQueue() {
-  const active = state.jobs.filter((j) => !terminal.has(j.state)).length;
-  page(`<h1 class="visually-hidden">Processing queue</h1>
-    <section class="collection-panel" aria-label="Processing queue">
-      <div class="collection-toolbar"><span class="collection-count">${active ? `${active} in progress or waiting` : `${state.jobs.length} finished import${state.jobs.length === 1 ? "" : "s"}`}</span><button id="clear-queue" ${!state.jobs.length || clearingQueue ? "disabled" : ""}>${clearingQueue ? "Clearing…" : "Clear queue"}</button></div>
-      <div class="queue-list">${state.jobs.length ? state.jobs.map((j) => `
-        <article class="job">
-          <div class="job-head"><span class="job-symbol">${icon(j.kind === "url" ? "link" : "file")}</span><div class="job-title"><h2>${escape(j.title)}</h2><span class="job-status" data-state="${escape(j.state)}">${escape(jobStates[j.state] || j.state)}</span><small>${duration(j.duration)}${rangeLabel(j.range) ? ` · ${rangeLabel(j.range)}` : ""}</small></div>
-            <div class="controls">${j.sessionId ? `<button data-open="${j.sessionId}">Open transcript</button>` : ""}${jobNeedsURLSignIn(j) ? `<button data-repair-sign-in="${escape(j.id)}">URL sign-in settings</button>` : ""}${!terminal.has(j.state) ? `<button data-cancel="${j.id}">Cancel</button>` : j.state !== "completed" ? `<button data-retry="${j.id}">Retry</button>` : ""}</div>
+function jobProgressFraction(job) {
+  if (job.state === "downloading") {
+    const p = job.download || {};
+    if (p.status === "finished") return 1;
+    return p.total > 0 ? Math.max(0, Math.min(0.999, (p.downloaded || 0) / p.total)) : null;
+  }
+  if (job.state === "transcribing" || job.state === "paused") {
+    return Math.max(0, Math.min(1, Number(job.progress) || 0));
+  }
+  if (job.state === "completed") return 1;
+  return null;
+}
+function jobDockDetail(job) {
+  if (job.state === "downloading") {
+    const p = job.download || {};
+    if (p.total > 0) {
+      const prefix = p.estimated ? "~" : "";
+      const parts = [`Downloading · ${formatBytes(p.downloaded || 0)} of ${prefix}${formatBytes(p.total)}`];
+      if (p.speed > 0) parts.push(`${formatBytes(p.speed)}/s`);
+      if (p.eta > 0) parts.push(`ETA ${clock(p.eta)}`);
+      return parts.join(" · ");
+    }
+    return p.downloaded > 0 ? `Downloading · ${formatBytes(p.downloaded)}` : "Downloading audio…";
+  }
+  if (job.state === "transcribing" || job.state === "paused") {
+    const base = jobStates[job.state] || job.state;
+    return job.processed > 0 ? `${base} · ${clock(job.processed)}` : base;
+  }
+  return jobStates[job.state] || job.state;
+}
+function renderQueueDock() {
+  const dock = $("#queue-dock");
+  if (!dock) return;
+  const jobs = state.jobs || [];
+  if (!jobs.length) {
+    dock.hidden = true;
+    dock.innerHTML = "";
+    return;
+  }
+  dock.hidden = false;
+  const active = jobs.filter((j) => !terminal.has(j.state));
+  const finished = jobs.filter((j) => terminal.has(j.state)).reverse();
+  const ordered = [...active, ...finished];
+  const badgeCount = active.length || jobs.length;
+  const current = active[0] || finished[0];
+  const frac = current ? jobProgressFraction(current) : null;
+  const pct = frac === null ? null : Math.floor(frac * 100);
+  const failedAny = !active.length && finished.some((j) => j.state === "failed");
+
+  if (!queueExpanded) {
+    const statusText = active.length
+      ? pct !== null ? `${pct}%` : (jobStates[current.state] || "Active")
+      : failedAny ? "Failed" : "Done";
+    const statusClass = failedAny ? "is-error" : !active.length ? "is-done" : "";
+    dock.innerHTML = `<div class="queue-dock-pill">
+      <button type="button" id="queue-toggle" class="queue-pill-btn" aria-expanded="false" aria-label="Expand processing queue">
+        <span class="queue-dock-icon">${icon("queue")}</span>
+        <strong>Queue</strong>
+        <span id="queue-count" class="queue-badge">${badgeCount}</span>
+        <span class="queue-pill-status ${statusClass}">${escape(statusText)}</span>
+        <span class="queue-dock-chevron">${icon("chevronUp")}</span>
+      </button>
+      ${active.length && pct !== null ? `<div class="queue-dock-track"><div class="queue-dock-fill" style="width:${pct}%"></div></div>` : ""}
+    </div>`;
+  } else {
+    dock.innerHTML = `<div class="queue-dock-panel">
+      <div class="queue-dock-head">
+        <span class="queue-dock-icon">${icon("queue")}</span>
+        <strong>Queue</strong>
+        <span id="queue-count" class="queue-badge">${badgeCount}</span>
+        <div class="queue-dock-head-actions">
+          <button type="button" id="clear-queue" class="text-button queue-clear-btn" ${clearingQueue ? "disabled" : ""}>${clearingQueue ? "Clearing…" : "Clear"}</button>
+          <button type="button" id="queue-toggle" class="queue-icon-btn" aria-label="Minimize queue" title="Minimize queue" aria-expanded="true">${icon("minus")}</button>
+        </div>
+      </div>
+      <div class="queue-dock-list">${ordered.map((j) => {
+        const jf = jobProgressFraction(j);
+        const jpct = jf === null ? null : Math.floor(jf * 100);
+        const isActive = !terminal.has(j.state);
+        const stateClass = j.state === "failed" ? "is-error" : j.state === "completed" ? "is-done" : "";
+        return `<article class="queue-dock-item" data-state="${escape(j.state)}">
+          <span class="queue-item-icon">${icon(j.kind === "url" ? "link" : "file")}</span>
+          <div class="queue-item-body">
+            <div class="queue-item-top">
+              <strong title="${escape(j.title)}">${escape(j.title)}</strong>
+              ${isActive && jpct !== null ? `<span class="queue-item-pct">${jpct}%</span>` : ""}
+            </div>
+            <div class="queue-item-sub ${stateClass}">${escape(jobDockDetail(j))}</div>
+            ${isActive && (j.state === "downloading" || j.state === "transcribing" || j.state === "paused")
+              ? `<div class="queue-item-track"><div class="queue-item-fill${jpct === null ? " is-indeterminate" : ""}" style="width:${jpct === null ? 35 : jpct}%"></div></div>`
+              : ""}
+            ${j.error ? `<p class="queue-item-error">${escape(j.error)}</p>` : ""}
+            ${j.sessionId || jobNeedsURLSignIn(j) ? `<div class="queue-item-links">${j.sessionId ? `<button type="button" class="text-button" data-open="${escape(j.sessionId)}">Open transcript</button>` : ""}${jobNeedsURLSignIn(j) ? `<button type="button" class="text-button" data-repair-sign-in="${escape(j.id)}">URL sign-in settings</button>` : ""}</div>` : ""}
           </div>
-          ${j.state === "downloading" ? downloadProgressHTML(j) : ""}
-          ${j.state === "transcribing" || j.state === "paused" || j.state === "completed" ? `<div class="job-progress"><progress max="1" value="${j.progress || 0}" aria-label="Transcription progress"></progress><span>${Math.floor((j.progress || 0) * 100)}%</span></div><small class="job-timing">${clock(j.processed)} processed · ${clock(j.elapsed)} elapsed</small>` : ""}
-          ${j.error ? `<p class="job-error">${escape(j.error)}</p>` : ""}
-        </article>`).join("") : `<div class="collection-empty"><span>${icon("queue")}</span><h2>Your queue is clear</h2><p>Import audio, video, or a link to get started.</p><button id="queue-import" class="primary">New transcription</button></div>`}</div>
-    </section><p class="page-footnote">Files process sequentially. Imports pause during live recording.</p>`);
-  bindRows();
-  content.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => action("cancel", b.dataset.cancel)));
-  content.querySelectorAll("[data-retry]").forEach((b) => (b.onclick = () => action("retry", b.dataset.retry)));
-  content.querySelectorAll("[data-repair-sign-in]").forEach((button) => {
+          <div class="queue-item-action">
+            ${isActive
+              ? `<button type="button" class="queue-icon-btn" data-cancel="${escape(j.id)}" aria-label="Cancel ${escape(j.title)}" title="Cancel">${icon("close")}</button>`
+              : j.state !== "completed"
+                ? `<button type="button" class="queue-icon-btn" data-retry="${escape(j.id)}" aria-label="Retry ${escape(j.title)}" title="Retry">${icon("retry")}</button>`
+                : `<span class="queue-done-mark" aria-label="Completed">${icon("check")}</span>`}
+          </div>
+        </article>`;
+      }).join("")}</div>
+    </div>`;
+  }
+
+  const toggle = $("#queue-toggle");
+  if (toggle) {
+    toggle.onclick = () => {
+      queueExpanded = !queueExpanded;
+      renderQueueDock();
+    };
+  }
+  const clearBtn = $("#clear-queue");
+  if (clearBtn) clearBtn.onclick = clearQueue;
+  dock.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openSession(b.dataset.open)));
+  dock.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => action("cancel", b.dataset.cancel)));
+  dock.querySelectorAll("[data-retry]").forEach((b) => (b.onclick = () => action("retry", b.dataset.retry)));
+  dock.querySelectorAll("[data-repair-sign-in]").forEach((button) => {
     button.onclick = () => {
       const job = state.jobs.find((entry) => entry.id === button.dataset.repairSignIn);
       if (job && jobNeedsURLSignIn(job)) openURLSignIn(job.source, job.error, job.id);
     };
   });
-  if ($("#queue-import")) $("#queue-import").onclick = () => navigate("new", "import");
-  $("#clear-queue").onclick = clearQueue;
+}
+function renderQueue() {
+  queueExpanded = true;
+  renderQueueDock();
 }
 async function clearQueue() {
   if (clearingQueue || !state.jobs.length) return;
   const active = state.jobs.some((j) => !terminal.has(j.state));
   if (active && !window.confirm("Cancel all queued and active imports and clear the queue? Saved transcripts and original media will remain available.")) return;
   clearingQueue = true;
-  renderQueue();
+  renderQueueDock();
   try {
     await rpc("clearQueue");
-    // Read the latest queue so imports added while this request ran stay visible.
     const snapshot = await rpc("snapshot");
     state.jobs = snapshot.jobs || [];
+    if (!state.jobs.length) queueExpanded = false;
     syncNavigation();
     toast("Queue cleared");
   } catch (e) {
     error(e);
   } finally {
     clearingQueue = false;
-    if (view === "queue") renderQueue();
-    if (view === "new") renderHomeQueue();
+    renderQueueDock();
   }
 }

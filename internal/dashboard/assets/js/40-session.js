@@ -84,10 +84,12 @@ function transcriptIsVisible() {
   return !!selected && sessionViewMode(selected) !== "notes";
 }
 function syncSessionView() {
+  closeFooterMenus(false);
   const current = sessionViewMode(selected);
   const page = content.querySelector?.(".session-page") || $(".session-page");
   for (const mode of sessionViewModes) {
     page?.classList.toggle(`mode-${mode}`, mode === current);
+    $("#session-tools")?.classList?.toggle(`mode-${mode}`, mode === current);
     $(`#view-mode-${mode}`).setAttribute("aria-pressed", String(mode === current));
   }
   $("#notebook-pane").hidden = current === "transcript";
@@ -151,7 +153,10 @@ function updateRecordingBanner() {
 }
 function syncSessionFolder() {
   const pill = $("#session-folder-pill");
-  if (pill && selected) pill.textContent = selected.folder || "+ Folder";
+  if (pill && selected) {
+    pill.textContent = selected.folder || "+ Folder";
+    pill.dataset.empty = String(!selected.folder);
+  }
 }
 function showSessionFolderEditor(open) {
   const pill = $("#session-folder-pill"), form = $("#session-folder-form"), input = $("#session-folder-input");
@@ -222,12 +227,13 @@ function renderSession() {
     <div class="session-heading"><h1 id="session-title">${escape(s.title)}</h1><button id="rename-session" class="icon-button" aria-label="Rename session" title="Rename session">${icon("edit")}</button></div>
     <div class="session-meta-row">
       <div class="session-meta" id="session-meta" title="${escape([s.source, sessionModelName(s)].filter(Boolean).join(" · "))}">${escape(sessionMetaLabel(s))}</div>
-      <button id="session-folder-pill"></button>
+      <button id="session-folder-pill" type="button"></button>
+      ${(Array.isArray(s.tags) ? s.tags.filter(Boolean) : []).map((tag) => `<span class="tag-pill">${escape(tag)}</span>`).join("")}
       <form class="inline-title" id="session-folder-form" hidden>
         <input id="session-folder-input" aria-label="Session folder" placeholder="Folder name">
         <button id="save-session-folder" type="submit">Save</button><button id="cancel-session-folder" type="button">Cancel</button>
       </form>
-      <button id="start-session-recording" hidden>${icon("mic")} Start recording</button>
+      <button id="start-session-recording" class="primary" hidden>${icon("mic")} Start recording</button>
     </div>
     <div class="session-workspace">${notebookHTML()}${transcriptHTML(s)}</div>`,
     `mode-${sessionViewMode(s)}${isMeetingSession(s) ? " notebook-session" : ""}`);
@@ -268,6 +274,7 @@ function renderSession() {
   actions.onfocusout = (event) => {
     if (event.relatedTarget && !actions.contains(event.relatedTarget)) actions.open = false;
   };
+  renderSessionFooter();
   syncSessionFolder();
   bindMeetingWorkspace();
   bindTranscript(s);

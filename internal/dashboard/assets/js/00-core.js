@@ -30,7 +30,14 @@ function icon(name) {
     import: '<path d="M12 15V3m-4 4 4-4 4 4M4 14v6h16v-6"/>',
     queue: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
     settings:
-      '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--side)"/><circle cx="15" cy="17" r="3" fill="var(--side)"/>',
+      '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    sort: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+    chevronUp: '<path d="m6 15 6-6 6 6"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    minus: '<path d="M5 12h14"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    retry: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/>',
     pin: '<path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4-1-6ZM12 15v6"/>',
     file: '<path d="M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8M8 16h6"/>',
     edit: '<path d="m14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6Z"/>',
@@ -72,7 +79,6 @@ const state = {
 };
 let view = "new",
   homeFilter = "all",
-  homeImportOpen = false,
   selected = null,
   sessionReturnView = "history",
   seq = 0,
@@ -108,6 +114,7 @@ let view = "new",
   historySort = storage.getItem("historySort") || "newest",
   historyGroup = storage.getItem("historyGroup") || "none",
   historyGeneration = 0,
+  queueExpanded = false,
   clearingQueue = false,
   sessionGeneration = 0,
   transcriptSearchMatches = [],
@@ -146,7 +153,7 @@ function persistMeetingDrafts() {
   storage.setItem("meetingDrafts", JSON.stringify(Object.fromEntries(meetingDrafts)));
 }
 const colorSchemes = [
-  ["slate", "Slate", "#4779df", "#c4d6fb", "#263447"],
+  ["slate", "Slate", "#244dd5", "#e7ecfc", "#1e202c"],
   ["graphite", "Graphite", "#596478", "#c9cdd5", "#2c3038"],
   ["evergreen", "Evergreen", "#23745a", "#bce0cc", "#233c33"],
   ["iris", "Iris", "#7956c5", "#d9c6f4", "#39304c"],
@@ -328,13 +335,11 @@ window.receive = function (event) {
     const previous = state.jobs;
     state.jobs = d || [];
     syncNavigation();
-    const recoveryJob = (view === "queue" || (view === "new" && enqueuingURL)) && state.jobs.find((job) =>
-      (view === "queue" || urlMeta?.url === job.source) && jobNeedsURLSignIn(job) &&
+    const recoveryJob = (queueExpanded || (view === "new" && enqueuingURL)) && state.jobs.find((job) =>
+      (queueExpanded || urlMeta?.url === job.source) && jobNeedsURLSignIn(job) &&
       previous.some((earlier) => earlier.id === job.id && !terminal.has(earlier.state)),
     );
     if (recoveryJob) openURLSignIn(recoveryJob.source, recoveryJob.error, recoveryJob.id);
-    else if (view === "queue") renderQueue();
-    else if (view === "new") renderHomeQueue();
     syncMeetingWorkspace();
     return;
   }
@@ -467,7 +472,7 @@ function applySnapshot(s) {
   if (!selected && view === "new") {
     const last = storage.getItem("selectedSession");
     if (last && state.sessions.some((s) => s.id === last)) {
-      openSession(last, "history");
+      openSession(last, "new");
       return;
     }
   }
@@ -479,7 +484,6 @@ async function refreshSessions() {
     state.sessions = s.sessions || [];
     state.meetingSummary = latestMeetingSummary(s.meetingSummary);
     syncNavigation();
-    if (view === "history") renderHistory();
     if (view === "new") renderHomeSessions();
     if (view === "session") {
       const meta = state.sessions.find((s) => s.id === selected?.id);
@@ -507,15 +511,20 @@ async function refreshSessions() {
 }
 function syncNavigation() {
   document.querySelectorAll("[data-nav]").forEach((b) => {
-    const active = b.dataset.nav === view || (b.dataset.nav === "history" && view === "session");
+    const active = b.dataset.nav === view;
     b.classList.toggle("active", active);
     b.setAttribute("aria-current", active ? "page" : "false");
+    b.setAttribute("aria-pressed", String(active));
   });
+  const settingsBtn = $("#nav-settings");
+  if (settingsBtn) {
+    const active = view === "settings";
+    settingsBtn.classList.toggle("active", active);
+    settingsBtn.setAttribute("aria-current", active ? "page" : "false");
+    settingsBtn.setAttribute("aria-pressed", String(active));
+  }
   syncActiveRecording();
-  const queue = $('[data-nav="queue"]');
-  if (queue) queue.hidden = !state.jobs.length && view !== "queue";
-  $("#queue-count").textContent =
-    state.jobs.filter((j) => !terminal.has(j.state)).length || "";
+  renderQueueDock();
 }
 function syncActiveRecording() {
   const indicator = $("#active-recording");
@@ -529,28 +538,30 @@ function navigate(next, section) {
   if (view === "session" && next !== "session") storage.removeItem("selectedSession");
   if (view === "settings") captureSettingsDrafts();
   sessionGeneration++;
-  view = next === "import" || next === "live" ? "new" : next;
+  const openingQueue = next === "queue";
+  if (openingQueue) queueExpanded = true;
+  view = next === "import" || next === "live" || next === "history" || next === "queue" ? "new" : next;
   selected = null;
   if (view === "settings" && section) settingsSection = section;
-  if (view === "new" && (section === "import" || next === "import")) homeImportOpen = true;
   syncNavigation();
   render();
   content.scrollTop = 0;
   if (view === "settings" && section) focusSettingsSection();
+  else if (view === "new" && (section === "import" || next === "import")) $("#media-url")?.focus();
   else content.focus({ preventScroll: true });
 }
 function render() {
   (
     ({
       new: renderNew,
-      queue: renderQueue,
-      history: renderHistory,
       settings: renderSettings,
       session: renderSession,
     })[view] || renderNew
   )();
 }
 function page(html, extraClass = "") {
+  closeCustomSelect(false);
+  closeFooterMenus?.(false);
   if (view !== "settings" && authRecovery) {
     authRecovery = null;
     authOpen = false;
@@ -563,13 +574,18 @@ function rows(sessions, hitsById = new Map()) {
   return sessions.map((s) => {
     const hit = hitsById.get(s.id);
     const field = { title: "Title", folder: "Folder", tag: "Tags", notes: "Notes", summary: "Enhanced notes", transcript: "Transcript" }[hit?.matchField];
-    const status = s.duration > 0 ? clock(s.duration) : { draft: "Draft", recording: "Recording", processing: "Processing" }[s.status];
+    const status = s.duration > 0 ? clock(s.duration) : { draft: "Draft", recording: "Recording", processing: "Processing", interrupted: "Interrupted" }[s.status] || "";
+    const rowIcon = s.type === "meeting" ? "edit" : s.type === "live" ? "record" : s.type === "url" ? "link" : "file";
+    const tags = Array.isArray(s.tags) ? s.tags.filter(Boolean).slice(0, 2) : [];
     return `<button class="session-row" data-open="${escape(s.id)}" title="${escape(s.title)}">
-      <span class="row-icon">${icon(s.type === "meeting" ? "edit" : s.type === "live" ? "record" : "file")}</span>
-      <span class="row-main"><span class="row-title"><strong>${escape(s.title)}</strong>${s.folder ? `<span class="folder-pill match-badge">${escape(s.folder)}</span>` : ""}</span>
-        <small class="row-meta">${escape(label(s.type))}${status ? " · " + status : ""}${s.status === "interrupted" ? " · Interrupted" : ""}</small>
+      <span class="row-icon">${icon(rowIcon)}</span>
+      <span class="row-main">
+        <span class="row-title"><strong>${escape(s.title)}</strong>${s.folder ? `<span class="folder-pill match-badge">${escape(s.folder)}</span>` : ""}${tags.map((tag) => `<span class="tag-pill">${escape(tag)}</span>`).join("")}</span>
         ${hit?.snippet ? `<span class="search-snippet">${field ? `<span class="match-badge">${field}</span>` : ""}${escape(hit.snippet)}</span>` : ""}
-      </span><span class="date">${date(s.created)}</span></button>`;
+      </span>
+      <span class="row-type">${escape(label(s.type))}</span>
+      <span class="row-duration">${escape(status)}${s.status === "interrupted" && s.duration > 0 ? " · Interrupted" : ""}</span>
+      <span class="date">${date(s.created)}</span></button>`;
   }).join("");
 }
 function bindRows() {
@@ -642,7 +658,6 @@ function bindModelPicker(kind, button, ready) {
   picker.onchange = (event) => {
     modelChoices[kind] = event.target.value;
     if ($(button)) $(button).disabled = !ready() || !canUseModel(kind);
-    if (kind === "recording" && $("#start-meeting")) $("#start-meeting").disabled = !ready() || !canUseModel(kind);
   };
 }
 function refreshModelPickers() {
@@ -661,3 +676,271 @@ function modelNotice() {
   return `<div class="waiting-model">${escape(message)} <button class="text-button" id="open-model">Set up models</button></div>`;
 }
 // Recheck after users install tools outside the app; no restart is needed.
+
+// Built-in dropdown options matching Tala's design tokens and color schemes.
+let activeSelect = null,
+  activeSelectIndex = -1,
+  selectObserver = null,
+  selectTypeahead = "",
+  selectTypeaheadTimer = null,
+  customSelectMenu = null;
+
+function isCustomSelectTarget(node) {
+  return !!node && String(node.tagName || "").toUpperCase() === "SELECT" && !node.multiple && !(Number(node.size) > 1);
+}
+function findCustomSelect(target) {
+  if (!target) return null;
+  if (isCustomSelectTarget(target)) return target;
+  const control = target.closest?.(".inline-select-control, .group-by-control");
+  if (control) {
+    const select = control.querySelector?.("select");
+    if (isCustomSelectTarget(select)) return select;
+  }
+  return null;
+}
+function customSelectOptions(select) {
+  const raw = select.options ? [...select.options] : [...(select.querySelectorAll?.("option") || [])];
+  return raw.map((opt, index) => {
+    const rawValue = opt.getAttribute?.("value");
+    const menuLabel = opt.dataset?.menuLabel || opt.getAttribute?.("data-menu-label");
+    return {
+      index,
+      value: rawValue !== null && rawValue !== undefined ? rawValue : (opt.value || opt.textContent || ""),
+      label: menuLabel || opt.textContent || "",
+      disabled: !!opt.disabled,
+      hidden: !!opt.hidden,
+    };
+  });
+}
+function ensureCustomSelectMenu() {
+  if (customSelectMenu) return customSelectMenu;
+  if (!document.body?.append) return null;
+  customSelectMenu = document.createElement("div");
+  customSelectMenu.id = "tala-select-menu";
+  customSelectMenu.className = "tala-select-menu";
+  customSelectMenu.setAttribute("role", "listbox");
+  customSelectMenu.hidden = true;
+  customSelectMenu.onmousedown = (event) => event.preventDefault();
+  customSelectMenu.onclick = (event) => {
+    const option = event.target?.closest?.(".tala-select-option");
+    if (!option || option.disabled) return;
+    commitCustomSelectOption(Number(option.dataset.optionIndex));
+  };
+  customSelectMenu.onmousemove = (event) => {
+    const option = event.target?.closest?.(".tala-select-option");
+    if (!option || option.disabled) return;
+    const index = Number(option.dataset.optionIndex);
+    if (index !== activeSelectIndex) setCustomSelectHighlight(index, false);
+  };
+  document.body.append(customSelectMenu);
+  return customSelectMenu;
+}
+function enabledCustomSelectButtons() {
+  return [...(customSelectMenu?.querySelectorAll?.(".tala-select-option") || [])].filter((button) => !button.disabled);
+}
+function setCustomSelectHighlight(index, scroll = true) {
+  activeSelectIndex = index;
+  if (!customSelectMenu) return;
+  let activeButton = null;
+  for (const button of customSelectMenu.querySelectorAll?.(".tala-select-option") || []) {
+    const match = Number(button.dataset.optionIndex) === index;
+    button.classList?.toggle("is-active", match);
+    if (match) activeButton = button;
+  }
+  if (scroll) activeButton?.scrollIntoView?.({ block: "nearest" });
+}
+function moveCustomSelectHighlight(delta) {
+  const buttons = enabledCustomSelectButtons();
+  if (!buttons.length) return;
+  const current = buttons.findIndex((button) => Number(button.dataset.optionIndex) === activeSelectIndex);
+  const next = current < 0 ? (delta > 0 ? 0 : buttons.length - 1) : (current + delta + buttons.length) % buttons.length;
+  setCustomSelectHighlight(Number(buttons[next].dataset.optionIndex), true);
+}
+function renderCustomSelectOptions() {
+  if (!activeSelect || !customSelectMenu) return;
+  const items = customSelectOptions(activeSelect).filter((item) => !item.hidden);
+  if (!items.length) {
+    closeCustomSelect(false);
+    return;
+  }
+  const selectedIndex = typeof activeSelect.selectedIndex === "number" && activeSelect.selectedIndex >= 0
+    ? activeSelect.selectedIndex
+    : items.find((item) => item.value === String(activeSelect.value ?? ""))?.index ?? -1;
+  customSelectMenu.innerHTML = items.map((item) => {
+    const selected = item.index === selectedIndex;
+    return `<button type="button" class="tala-select-option" role="option" data-option-index="${item.index}" aria-selected="${selected}"${item.disabled ? " disabled" : ""} title="${escape(item.label)}">
+      <span class="tala-select-option-label">${escape(item.label)}</span>
+      <span class="tala-select-option-check" aria-hidden="true">${icon("check")}</span>
+    </button>`;
+  }).join("");
+  const current = items.find((item) => item.index === activeSelectIndex && !item.disabled)
+    || items.find((item) => item.index === selectedIndex && !item.disabled)
+    || items.find((item) => !item.disabled);
+  setCustomSelectHighlight(current ? current.index : -1, true);
+}
+function positionCustomSelect() {
+  if (!activeSelect || !customSelectMenu || customSelectMenu.hidden) return;
+  const rect = activeSelect.getBoundingClientRect?.();
+  if (!rect) return;
+  const trigger = activeSelect.closest?.(".inline-select-control, .group-by-control") || activeSelect;
+  const anchor = trigger.getBoundingClientRect?.() || rect;
+  const vw = window.innerWidth || document.documentElement?.clientWidth || 980;
+  const vh = window.innerHeight || document.documentElement?.clientHeight || 680;
+  const gap = 4, margin = 8;
+  const minW = Math.min(Math.max(anchor.width, 136), vw - margin * 2);
+  const maxW = Math.min(Math.max(anchor.width, 300), vw - margin * 2);
+  customSelectMenu.style.minWidth = `${Math.round(minW)}px`;
+  customSelectMenu.style.maxWidth = `${Math.round(maxW)}px`;
+  customSelectMenu.style.maxHeight = "280px";
+  customSelectMenu.style.left = "0px";
+  customSelectMenu.style.top = "0px";
+  const naturalH = Math.min(customSelectMenu.scrollHeight + 2, 280);
+  const spaceBelow = vh - anchor.bottom - gap - margin;
+  const spaceAbove = anchor.top - gap - margin;
+  const openBelow = spaceBelow >= naturalH || spaceBelow >= spaceAbove;
+  const maxH = Math.max(80, Math.min(280, openBelow ? spaceBelow : spaceAbove));
+  customSelectMenu.style.maxHeight = `${Math.floor(maxH)}px`;
+  const renderedH = Math.min(customSelectMenu.scrollHeight + 2, maxH);
+  const top = openBelow
+    ? Math.min(vh - margin - renderedH, anchor.bottom + gap)
+    : Math.max(margin, anchor.top - gap - renderedH);
+  const menuW = customSelectMenu.offsetWidth || minW;
+  let left = anchor.left;
+  if (left + menuW > vw - margin) left = anchor.right - menuW;
+  left = Math.max(margin, Math.min(vw - margin - menuW, left));
+  customSelectMenu.dataset.placement = openBelow ? "bottom" : "top";
+  customSelectMenu.style.left = `${Math.round(left)}px`;
+  customSelectMenu.style.top = `${Math.round(top)}px`;
+}
+function openCustomSelect(select) {
+  if (!isCustomSelectTarget(select) || select.disabled || select.hidden) return;
+  const menu = ensureCustomSelectMenu();
+  if (!menu) return;
+  if (activeSelect && activeSelect !== select) closeCustomSelect(false);
+  closeFooterMenus?.(false);
+  const actions = $("#notebook-session-actions[open]");
+  if (actions) actions.open = false;
+  activeSelect = select;
+  activeSelectIndex = -1;
+  selectTypeahead = "";
+  select.classList?.add("is-select-open");
+  select.setAttribute?.("aria-expanded", "true");
+  const ariaLabel = select.getAttribute?.("aria-label");
+  if (ariaLabel) menu.setAttribute("aria-label", ariaLabel);
+  else menu.removeAttribute("aria-label");
+  renderCustomSelectOptions();
+  if (!activeSelect) return;
+  menu.hidden = false;
+  positionCustomSelect();
+  menu.querySelector?.(".tala-select-option.is-active")?.scrollIntoView?.({ block: "nearest" });
+  if (typeof MutationObserver === "function") {
+    selectObserver?.disconnect();
+    selectObserver = new MutationObserver(() => {
+      if (!activeSelect || activeSelect.isConnected === false || activeSelect.disabled || activeSelect.hidden) {
+        closeCustomSelect(false);
+        return;
+      }
+      renderCustomSelectOptions();
+      positionCustomSelect();
+    });
+    selectObserver.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
+  }
+}
+function closeCustomSelect(restoreFocus = false) {
+  if (!activeSelect) return;
+  const previous = activeSelect;
+  activeSelect = null;
+  activeSelectIndex = -1;
+  selectTypeahead = "";
+  clearTimeout(selectTypeaheadTimer);
+  selectObserver?.disconnect();
+  selectObserver = null;
+  previous.classList?.remove("is-select-open");
+  previous.removeAttribute?.("aria-expanded");
+  if (customSelectMenu) {
+    customSelectMenu.hidden = true;
+    customSelectMenu.innerHTML = "";
+  }
+  if (restoreFocus && previous.isConnected !== false) previous.focus?.({ preventScroll: true });
+}
+function commitCustomSelectOption(index) {
+  const select = activeSelect;
+  if (!select) return;
+  const chosen = customSelectOptions(select).find((item) => item.index === index);
+  if (!chosen || chosen.disabled || chosen.hidden) return;
+  const changed = String(select.value ?? "") !== chosen.value ||
+    (typeof select.selectedIndex === "number" && select.selectedIndex !== chosen.index);
+  select.value = chosen.value;
+  if (typeof select.selectedIndex === "number") select.selectedIndex = chosen.index;
+  closeCustomSelect(true);
+  if (changed) {
+    if (typeof select.dispatchEvent === "function" && typeof Event === "function") {
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      select.onchange?.({ target: select, currentTarget: select });
+    }
+  }
+}
+function handleCustomSelectKeydown(event) {
+  if (activeSelect) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation?.();
+      closeCustomSelect(true);
+      return true;
+    }
+    if (event.key === "Tab") {
+      closeCustomSelect(false);
+      return false;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveCustomSelectHighlight(1);
+      return true;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveCustomSelectHighlight(-1);
+      return true;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      const first = enabledCustomSelectButtons()[0];
+      if (first) setCustomSelectHighlight(Number(first.dataset.optionIndex), true);
+      return true;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      const buttons = enabledCustomSelectButtons();
+      const last = buttons[buttons.length - 1];
+      if (last) setCustomSelectHighlight(Number(last.dataset.optionIndex), true);
+      return true;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (activeSelectIndex >= 0) commitCustomSelectOption(activeSelectIndex);
+      else closeCustomSelect(true);
+      return true;
+    }
+    if (event.key?.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      clearTimeout(selectTypeaheadTimer);
+      selectTypeahead += event.key.toLowerCase();
+      selectTypeaheadTimer = setTimeout(() => { selectTypeahead = ""; }, 500);
+      const buttons = enabledCustomSelectButtons();
+      const match = buttons.find((b) => b.textContent.trim().toLowerCase().startsWith(selectTypeahead))
+        || buttons.find((b) => b.textContent.trim().toLowerCase().startsWith(event.key.toLowerCase()));
+      if (match) setCustomSelectHighlight(Number(match.dataset.optionIndex), true);
+      return true;
+    }
+    return false;
+  }
+  const select = event.target;
+  if (isCustomSelectTarget(select) && !select.disabled && !event.metaKey && !event.ctrlKey &&
+      [" ", "Enter", "ArrowDown", "ArrowUp"].includes(event.key)) {
+    event.preventDefault();
+    openCustomSelect(select);
+    return true;
+  }
+  return false;
+}

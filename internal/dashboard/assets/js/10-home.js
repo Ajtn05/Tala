@@ -1,107 +1,114 @@
 function renderNew() {
   page(`
     <h1 class="visually-hidden">Home</h1>
-    <div class="home-actions" role="group" aria-label="Start a session or import">
-      <section id="action-new-meeting" class="home-action-card">
-        <span class="home-choice-icon">${icon("edit")}</span><strong>Meeting note</strong>
-        <div class="home-card-actions"><button id="start-blank-meeting">Blank note</button><button id="start-meeting" class="primary">Start + record</button></div>
-      </section>
-      <section id="action-record" class="home-action-card">
-        <span class="home-choice-icon">${icon("mic")}</span><strong>Record transcript</strong>
-        <div class="home-card-actions"><button id="start-recording" class="primary">Start recording</button></div>
-      </section>
-      <section id="action-import" class="home-action-card">
-        <span class="home-choice-icon">${icon("import")}</span><strong>Import</strong>
-        <div class="home-card-actions"><button id="show-import" aria-controls="home-import">Choose file or link</button></div>
-      </section>
-    </div>
-    <div id="home-recording" class="capture-strip" aria-label="Recording options"></div>
-    <div id="home-recording-live" hidden></div>
-    <div id="home-model-notice" hidden></div>
-    <section id="home-import" class="import-panel" aria-label="Import audio or video" hidden>
-      <div class="import-sources">
-        <button class="dropzone" id="choose-files" aria-label="Choose audio or video files">
-          ${icon("import")}<span><strong>Choose files</strong><small>or drop audio or video</small></span>
-        </button>
-        <div class="url-row">
-          <label for="media-url" class="visually-hidden">YouTube or direct media link</label>
-          <span class="link-symbol">${icon("link")}</span>
-          <input id="media-url" type="url" placeholder="YouTube or media link" autocomplete="off" aria-describedby="url-error" value="${escape(urlDraft)}">
-          <button id="fetch-url">Fetch details</button>
+    <section class="command-bar" aria-label="Start a session or import">
+      <div class="command-bar-main">
+        <div class="command-bar-actions" role="group" aria-label="Capture">
+          <button id="start-meeting" class="primary command-btn" type="button" title="Open a meeting notepad">${icon("edit")}<span>Meeting</span></button>
+          <button id="start-recording" class="command-btn" type="button" title="Start a live transcript recording">${icon("mic")}<span>Record</span></button>
+        </div>
+        <span class="command-bar-divider" aria-hidden="true"></span>
+        <div class="command-bar-import" role="group" aria-label="Import audio or video">
+          <div class="command-url-field">
+            <label for="media-url" class="visually-hidden">YouTube or direct media link</label>
+            <span class="link-symbol">${icon("link")}</span>
+            <input id="media-url" type="url" placeholder="Paste media link or drop audio/video…" autocomplete="off" aria-describedby="url-error" value="${escape(urlDraft)}">
+            <button id="fetch-url" class="command-inline-btn" type="button">Fetch</button>
+          </div>
+          <button id="choose-files" class="command-files-btn" type="button" aria-label="Choose audio or video files">${icon("import")}<span>Files</span></button>
         </div>
       </div>
+      <div class="command-bar-footer">
+        <div id="home-recording" class="capture-strip" aria-label="Recording options"></div>
+        <span id="home-capture-status" class="command-bar-status" aria-live="polite"></span>
+      </div>
+    </section>
+    <div id="home-recording-live" hidden></div>
+    <div id="home-model-notice" hidden></div>
+    <section id="home-import" class="import-panel" aria-label="Import details" hidden>
       <p id="url-error" class="field-error" role="alert" hidden></p>
       <div id="files"></div><div id="file-actions"></div>
       <div id="url-details"></div>
       <p id="import-availability" class="import-availability" hidden></p>
     </section>
     <div class="workspace-overview">
-      <section class="sessions-preview" aria-labelledby="sessions-heading">
-        <div class="section-head"><h2 id="sessions-heading">Recent sessions</h2><button class="text-button" id="view-history" aria-label="View all sessions">View all</button></div>
-        <div class="home-filter-bar" role="group" aria-label="Session type">${typeFilterButtons("data-home-filter", homeFilter)}</div>
-        <div id="home-sessions"></div>
-      </section>
-      <section class="queue-preview" id="home-queue-preview" aria-labelledby="queue-heading" hidden>
-        <span class="queue-pill" id="queue-heading">Queue</span>
-        <div id="home-queue"></div>
-        <button class="text-button" id="view-queue" aria-label="View full processing queue">Details</button>
+      <section class="sessions-section" aria-labelledby="sessions-heading">
+        <div class="sessions-head">
+          <div class="sessions-title-group">
+            <h2 id="sessions-heading">Sessions</h2>
+            <span id="sessions-count" class="sessions-count"></span>
+          </div>
+          <div class="sessions-search-wrap">
+            <span class="search-icon" aria-hidden="true">${icon("search")}</span>
+            <input id="history-query" type="search" class="history-search" placeholder="Search titles and transcripts" aria-label="Search titles and transcripts" value="${escape(historyQuery)}">
+            <kbd class="search-kbd" aria-hidden="true">⌘F</kbd>
+          </div>
+        </div>
+        <div class="sessions-toolbar">
+          <div class="home-filter-bar" role="group" aria-label="Session type">${typeFilterButtons("data-history-type", historyType)}</div>
+          <div class="sessions-controls">
+            <label class="inline-select-control">
+              <span class="control-icon" aria-hidden="true">${icon("folder")}</span>
+              <select id="history-folder" aria-label="Folder filter"></select>
+            </label>
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <label class="inline-select-control">
+              <span class="control-icon" aria-hidden="true">${icon("sort")}</span>
+              <select id="history-sort" aria-label="Sort sessions">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="title">Title A–Z</option>
+                <option value="title-desc">Title Z–A</option>
+                <option value="longest">Longest first</option>
+                <option value="shortest">Shortest first</option>
+              </select>
+            </label>
+            <label id="history-group-wrap" class="group-by-control" data-active="false">
+              <span class="control-icon" aria-hidden="true">${icon("queue")}</span>
+              <select id="history-group" aria-label="Group sessions">
+                <option value="none" data-menu-label="None">Group by</option>
+                <option value="date">Group by date</option>
+                <option value="type">Group by type</option>
+                <option value="tag">Group by tag</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="history-results" aria-live="polite"></div>
       </section>
     </div>`);
   renderHomeRecording();
-  syncHomeImport();
-  $("#show-import").onclick = () => {
-    homeImportOpen = $("#home-import").hidden;
-    syncHomeImport();
-  };
-  $("#start-blank-meeting").onclick = startBlankMeeting;
-  $("#start-meeting").onclick = () => startHomeRecording("startMeeting");
+  $("#start-meeting").onclick = startBlankMeeting;
   $("#start-recording").onclick = () => startHomeRecording("start");
-  content.querySelectorAll("[data-home-filter]").forEach((button) => {
-    button.onclick = () => {
-      homeFilter = button.dataset.homeFilter;
-      renderHomeSessions();
-    };
-  });
-  renderHomeQueue();
+  bindHomeSessions();
   renderHomeSessions();
-  $("#view-queue").onclick = () => navigate("queue");
-  $("#view-history").onclick = () => navigate("history");
+  $("#url-error").hidden = true;
+  $("#import-availability").hidden = true;
   bindImportControls();
   updateImportAvailability();
   refreshDependencies();
   renderFiles();
   renderURL();
+  syncHomeImport();
+  renderQueueDock();
 }
 function renderHomeQueue() {
-  if (view !== "new") return;
-  const container = $("#home-queue");
-  const active = state.jobs.filter((j) => !terminal.has(j.state));
-  const recent = [...active, ...state.jobs.filter((j) => terminal.has(j.state)).reverse()];
-  $("#home-queue-preview").hidden = recent.length === 0;
-  container.innerHTML = recent.slice(0, 3).map((j) => `<button class="queue-item" data-queue-job="${escape(j.id)}" title="${escape(j.title)}">
-        <strong>${escape(j.title)}</strong>
-        <span class="queue-item-meta"><span class="${j.state === "failed" ? "job-error" : ""}">${escape(jobStates[j.state] || j.state)}</span>${j.state === "transcribing" || j.state === "paused" || j.state === "completed" ? `<span>${Math.floor((j.progress || 0) * 100)}%</span>` : ""}</span>
-        ${j.state === "downloading" ? downloadProgressHTML(j) : ""}
-        ${j.state === "transcribing" || j.state === "paused" ? `<progress max="1" value="${j.progress || 0}" aria-label="${escape(j.title)} transcription progress"></progress>` : ""}
-      </button>`).join("");
-  container.querySelectorAll("[data-queue-job]").forEach((b) => {
-    b.onclick = () => navigate("queue");
-  });
+  renderQueueDock();
 }
 function renderHomeSessions() {
   if (view !== "new") return;
-  content.querySelectorAll("[data-home-filter]").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.homeFilter === homeFilter));
-  });
-  const sessions = state.sessions.filter((session) => sessionMatchesType(session, homeFilter)).slice(0, 6);
-  $("#home-sessions").innerHTML = rows(sessions) || `<p class="sessions-empty">${homeFilter === "all" ? "No sessions yet." : "No " + homeFilter + " yet."}</p>`;
-  bindRows();
+  syncHomeSessionControls();
+  filterHistory();
 }
 
 function syncHomeImport() {
-  const open = homeImportOpen || files.length > 0 || !!urlMeta;
+  if (view !== "new" || !$("#home-import")) return;
+  const open =
+    files.length > 0 ||
+    !!urlMeta ||
+    !$("#url-error").hidden ||
+    !$("#import-availability").hidden;
   $("#home-import").hidden = !open;
-  $("#show-import").setAttribute("aria-expanded", String(open));
 }
 let creatingBlankMeeting = false;
 let loadingHomeMicrophones = false;
@@ -110,7 +117,11 @@ async function startBlankMeeting() {
   if (creatingBlankMeeting) return;
   const generation = sessionGeneration;
   creatingBlankMeeting = true;
-  $("#start-blank-meeting").disabled = true;
+  const button = $("#start-meeting");
+  if (button) {
+    button.disabled = true;
+    button.innerHTML = `${icon("edit")}<span>Opening…</span>`;
+  }
   try {
     const meeting = await rpc("createMeetingNote", {});
     if (meeting?.id && generation === sessionGeneration) await openSession(meeting.id, "new");
@@ -118,7 +129,10 @@ async function startBlankMeeting() {
     error(e);
   } finally {
     creatingBlankMeeting = false;
-    if (view === "new") $("#start-blank-meeting").disabled = false;
+    if (view === "new" && $("#start-meeting")) {
+      $("#start-meeting").disabled = false;
+      $("#start-meeting").innerHTML = `${icon("edit")}<span>Meeting</span>`;
+    }
   }
 }
 
@@ -159,28 +173,43 @@ function renderHomeRecording() {
   const disabled = live.active || !!startingCapture;
   const startDisabled = !canStartCapture() || !canUseModel("recording");
   const record = $("#start-recording"), meeting = $("#start-meeting");
-  record.disabled = meeting.disabled = startDisabled;
-  record.textContent = startingCapture === "start" ? "Starting…" : "Start recording";
-  meeting.textContent = startingCapture === "startMeeting" ? "Starting…" : "Start + record";
-  $("#start-blank-meeting").disabled = creatingBlankMeeting;
+  record.disabled = startDisabled;
+  record.innerHTML = `${icon("mic")}<span>${startingCapture === "start" ? "Starting…" : "Record"}</span>`;
+  meeting.disabled = creatingBlankMeeting;
+  meeting.innerHTML = `${icon("edit")}<span>${creatingBlankMeeting ? "Opening…" : "Meeting"}</span>`;
 
   const notice = $("#home-model-notice");
   notice.innerHTML = modelNotice();
   notice.hidden = !notice.innerHTML;
   if (!notice.hidden) $("#open-model").onclick = () => navigate("settings", "models");
 
+  const status = $("#home-capture-status");
+  if (status) {
+    if (live.active) {
+      status.innerHTML = `<span class="status-dot is-live"></span>${live.paused ? "Paused" : "Recording"}`;
+    } else if (state.model.state === "checking") {
+      status.innerHTML = `<span class="status-dot is-checking"></span>Checking`;
+    } else if (canUseModel("recording")) {
+      status.innerHTML = `<span class="status-dot is-ready"></span>Ready`;
+    } else {
+      status.innerHTML = "";
+    }
+  }
+
+  const picker = modelPicker("recording", disabled);
   $("#home-recording").innerHTML = `
     <select id="audio-source" aria-label="Audio source" ${disabled ? "disabled" : ""}>
       <option value="0">Mic + system</option><option value="1">Mic only</option><option value="2">System only</option>
     </select>
+    <span class="capture-sep" aria-hidden="true"></span>
     <select id="mic-device" aria-label="Microphone" ${disabled || live.mode === 2 ? "disabled" : ""}>${microphoneOptions(state.settings.audioDevice)}</select>
-    ${modelPicker("recording", disabled)}`;
+    ${picker ? `<span class="capture-sep" aria-hidden="true"></span>${picker}` : ""}`;
   bindModelPicker("recording", "#start-recording", canStartCapture);
   const source = $("#audio-source");
   source.value = String(live.mode ?? 0);
   source.onchange = async () => {
     const next = Number(source.value);
-    source.disabled = record.disabled = meeting.disabled = true;
+    source.disabled = record.disabled = true;
     try {
       await rpc("mode", next);
       state.live.mode = next;

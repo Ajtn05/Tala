@@ -83,9 +83,11 @@ func (h *Host) Init() {
 	}
 	markdown, _ := assets.ReadFile("assets/markdown-it.umd.min.js")
 	logo, _ := assets.ReadFile("assets/logo.svg")
-	font, _ := assets.ReadFile("assets/manrope.ttf")
+	font, _ := assets.ReadFile("assets/plus-jakarta-sans.ttf")
+	fontItalic, _ := assets.ReadFile("assets/plus-jakarta-sans-italic.ttf")
 	page := strings.ReplaceAll(string(html), "/*STYLE*/", string(css))
 	page = strings.ReplaceAll(page, "/*FONT*/", base64.StdEncoding.EncodeToString(font))
+	page = strings.ReplaceAll(page, "/*FONT_ITALIC*/", base64.StdEncoding.EncodeToString(fontItalic))
 	page = strings.ReplaceAll(page, "/*LOGO*/", string(logo))
 	page = strings.ReplaceAll(page, "/*MARKDOWN*/", string(markdown))
 	page = strings.ReplaceAll(page, "/*SCRIPT*/", "\"use strict\";\ntry {\n"+strings.Join(scripts, "\n")+"\n} catch(e) {document.getElementById('error').hidden=false;document.querySelector('#error span').textContent=String(e.stack||e);}")

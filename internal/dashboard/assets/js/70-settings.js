@@ -527,6 +527,7 @@ function renderSettings() {
   ].filter(([, , body]) => body);
   if (!sections.some(([id]) => id === settingsSection)) settingsSection = "transcription";
   page(`<div class="settings-sidebar">
+      <button type="button" id="back-from-settings" class="text-button settings-back">${icon("back")} Back</button>
       <h1>Settings</h1>
       <nav class="settings-nav" aria-label="Settings sections">
         ${sections.map(([id, title, , navLabel]) => `<button type="button" data-settings-section="${id}" aria-controls="settings-${id}" ${id === settingsSection ? 'aria-current="true"' : ""}>${navLabel || title}</button>`).join("")}
@@ -537,6 +538,7 @@ function renderSettings() {
         <h2 id="settings-${id}-heading" tabindex="-1">${title}</h2>${body}
       </section>`).join("")}
     </div>`, "settings-page");
+  if ($("#back-from-settings")) $("#back-from-settings").onclick = () => navigate("new");
   content.querySelectorAll("[data-settings-section]").forEach((button) => {
     button.onclick = () => selectSettingsSection(button.dataset.settingsSection);
   });

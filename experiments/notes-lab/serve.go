@@ -403,7 +403,8 @@ func (l *lab) handler(port string) http.Handler {
 	for route, path := range map[string]string{
 		"/{$}": labDir + "/public/index.html", "/app.js": labDir + "/public/app.js",
 		"/styles.css": labDir + "/public/styles.css", "/markdown-it.js": dashboardAssets + "/markdown-it.umd.min.js",
-		"/manrope.ttf": dashboardAssets + "/manrope.ttf",
+		"/plus-jakarta-sans.ttf": dashboardAssets + "/plus-jakarta-sans.ttf",
+		"/plus-jakarta-sans-italic.ttf": dashboardAssets + "/plus-jakarta-sans-italic.ttf",
 	} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) })
 	}

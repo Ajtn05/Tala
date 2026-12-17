@@ -621,55 +621,63 @@ test("switching settings sections keeps drafts and each save sends only its own 
   assert.equal(h.element("#content").innerHTML, markup);
 });
 
-test("home previews recent sessions and active jobs with the full lists still reachable", async () => {
+test("home shows all sessions with grouping and a minimizable corner queue dock", async () => {
   const sessions = Array.from({ length: 8 }, (_, index) => ({
-    id: `session-${index}`, title: `Session ${index}`, type: "live", created: "2026-12-01",
+    id: `session-${index}`,
+    title: `Session ${index}`,
+    type: index % 2 === 0 ? "meeting" : "live",
+    tags: index < 2 ? ["Planning"] : [],
+    created: `2026-12-0${index + 1}`,
   }));
   const h = harness({ snapshot: { sessions } });
   await flush();
-  assert.equal(h.element("#home-queue-preview").hidden, true);
-  assert.equal(h.element('[data-nav="queue"]').hidden, true);
-  const home = h.element("#content").innerHTML;
-  assert.ok(home.indexOf('id="home-queue-preview"') > home.indexOf('id="home-sessions"'));
-  assert.match(h.element("#home-sessions").innerHTML, /data-open="session-5"/);
-  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="session-6"/);
+  assert.equal(h.element("#queue-dock").hidden, true);
+  assert.match(h.element("#history-results").innerHTML, /data-open="session-0"/);
+  assert.match(h.element("#history-results").innerHTML, /data-open="session-7"/);
+  assert.equal(h.element("#sessions-count").textContent, "8");
+
+  h.element("#history-group").onchange({ target: { value: "tag" } });
+  assert.match(h.element("#history-results").innerHTML, /Planning/);
+  assert.match(h.element("#history-results").innerHTML, /Untagged/);
+  assert.equal(h.element("#history-group-wrap").dataset.active, "true");
 
   const jobs = Array.from({ length: 4 }, (_, index) => ({
     id: `job-${index}`, title: `Import ${index}`, state: "waiting",
   }));
-  h.window.receive({ type: "jobs", data: [{ id: "completed", state: "completed" }, ...jobs] });
-  assert.equal(h.element("#home-queue-preview").hidden, false);
-  assert.equal(h.element('[data-nav="queue"]').hidden, false);
-  assert.match(h.element("#home-queue").innerHTML, /data-queue-job="job-2"/);
-  assert.doesNotMatch(h.element("#home-queue").innerHTML, /data-queue-job="(job-3|completed)"/);
-  h.element("#view-queue").onclick();
-  assert.match(h.element("#content").innerHTML, /Import 3/);
+  h.window.receive({ type: "jobs", data: [{ id: "completed", title: "Done clip", state: "completed" }, ...jobs] });
+  assert.equal(h.element("#queue-dock").hidden, false);
+  assert.equal(vm.runInContext("queueExpanded", h.context), false);
+  assert.match(h.element("#queue-dock").innerHTML, /queue-dock-pill/);
 
-  vm.runInContext('navigate("new")', h.context);
+  h.element("#queue-toggle").onclick();
+  assert.equal(vm.runInContext("queueExpanded", h.context), true);
+  assert.match(h.element("#queue-dock").innerHTML, /Import 3/);
+  // Expanding Queue keeps grouping and sessions intact on Home.
+  assert.equal(vm.runInContext("historyGroup", h.context), "tag");
+  assert.match(h.element("#history-results").innerHTML, /Untagged/);
+
+  h.element("#queue-toggle").onclick();
+  assert.equal(vm.runInContext("queueExpanded", h.context), false);
+
   h.window.receive({ type: "jobs", data: [] });
-  assert.equal(h.element("#home-queue-preview").hidden, true);
-  assert.equal(h.element('[data-nav="queue"]').hidden, true);
-  h.element("#view-history").onclick();
-  assert.match(h.element("#history-results").innerHTML, /Session 7/);
+  assert.equal(h.element("#queue-dock").hidden, true);
 });
 
-test("home shows recording options directly, toggles import cleanly, and keeps the import draft", async () => {
+test("home command bar shows capture, inline import, and recording options while keeping drafts", async () => {
   const h = harness();
   await flush();
   const recording = h.element("#home-recording");
   const importing = h.element("#home-import");
   assert.equal(recording.hidden, false);
   assert.equal(importing.hidden, true);
+  assert.match(h.element("#content").innerHTML, /class="command-bar"/);
 
-  h.element("#show-import").onclick();
-  assert.equal(importing.hidden, false);
   typeURL(h, "https://example.org/lecture");
   assert.equal(h.requests.some(({ action }) => action === "start" || action === "startMeeting"), false);
+  assert.equal(h.element("#fetch-url").disabled, false);
 
-  h.element("#show-import").onclick();
-  assert.equal(importing.hidden, true);
-  h.element("#show-import").onclick();
-  assert.equal(importing.hidden, false);
+  vm.runInContext('navigate("history")', h.context);
+  vm.runInContext('navigate("new")', h.context);
   assert.equal(h.element("#media-url").value, "https://example.org/lecture");
 
   let focused = false;
@@ -683,9 +691,8 @@ test("home shows recording options directly, toggles import cleanly, and keeps t
 test("missing snapshot lists leave the fresh dashboard and queue usable", async () => {
   const h = harness({ snapshot: { sessions: null, jobs: null } });
   await flush();
-  assert.match(h.element("#home-sessions").innerHTML, /No sessions yet/);
-  assert.equal(h.element('[data-nav="queue"]').hidden, true);
-  assert.equal(h.element("#home-queue-preview").hidden, true);
+  assert.match(h.element("#history-results").innerHTML, /No sessions yet/);
+  assert.equal(h.element("#queue-dock").hidden, true);
 });
 
 test("the tensor indicator updates without rebuilding open settings", async () => {
@@ -780,7 +787,7 @@ test("home updates preserve a media draft and do not rebuild the input panel", a
   assert.equal(h.element("#content").innerHTML, page);
   assert.equal(h.element("#media-url").value, "https://example.org/lecture");
   assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/lecture");
-  assert.match(h.element("#home-queue").innerHTML, /50%/);
+  assert.match(h.element("#queue-dock").innerHTML, /50%/);
 });
 
 test("editing a link during metadata lookup discards the stale result", async () => {
@@ -809,7 +816,7 @@ test("invalid media links stay in the form and never reach the native lookup", a
   assert.equal(h.element("#url-error").hidden, false);
 });
 
-test("reviewed files enqueue from home and open the processing queue", async () => {
+test("reviewed files enqueue from home and expand the corner queue dock", async () => {
   const h = harness();
   await flush();
   h.window.receive({ type: "files", data: ["/recordings/lecture.mp3"] });
@@ -819,7 +826,8 @@ test("reviewed files enqueue from home and open the processing queue", async () 
   assert.equal(request.data.kind, "file");
   assert.deepEqual(Array.from(request.data.sources), ["/recordings/lecture.mp3"]);
   assert.equal(vm.runInContext("files.length", h.context), 0);
-  assert.equal(vm.runInContext("view", h.context), "queue");
+  assert.equal(vm.runInContext("view", h.context), "new");
+  assert.equal(vm.runInContext("queueExpanded", h.context), true);
 });
 
 test("session sorting and grouping preserve sessions and order within each group", async () => {
@@ -1020,9 +1028,11 @@ test("sign-in failures open the helper in Media imports and preserve the link", 
   assert.match(h.element("#content").innerHTML, /<details id="url-sign-in"[^>]+ open>/);
   assert.match(h.element("#content").innerHTML, /Sign in to confirm your age/);
   assert.match(h.element("#content").innerHTML, /id="sign-in-url" readonly value="https:\/\/example\.org\/private"/);
+  let focusedURL = false;
+  h.element("#media-url").focus = () => { focusedURL = true; };
   h.element("#url-sign-in-return").onclick();
   assert.equal(vm.runInContext("view", h.context), "new");
-  assert.equal(h.element("#home-import").hidden, false);
+  assert.equal(focusedURL, true);
   assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/private");
   assert.match(h.element("#content").innerHTML, /value="https:\/\/example\.org\/private"/);
 });
@@ -1035,10 +1045,10 @@ test("late sign-in errors can be recovered after leaving the import view", async
   typeURL(h, "https://example.org/private");
   const lookup = h.element("#fetch-url").onclick();
   const request = h.requests.at(-1);
-  vm.runInContext('navigate("history")', h.context);
+  vm.runInContext('navigate("settings")', h.context);
   h.window.receive({ type: "reply", data: { id: request.id, error: "Authentication failed", errorCode: "urlSignInRequired" } });
   await lookup;
-  assert.equal(vm.runInContext("view", h.context), "history");
+  assert.equal(vm.runInContext("view", h.context), "settings");
   assert.equal(h.element("#error-sign-in").hidden, false);
   h.element("#error-sign-in").onclick();
   assert.match(h.element("#content").innerHTML, /<details id="url-sign-in"[^>]+ open>/);
@@ -1071,14 +1081,16 @@ test("URL queue sign-in recovery uses the failed job URL without replacing the i
   assert.equal(vm.runInContext("view", h.context), "new");
   typeURL(h, "https://example.org/draft");
   vm.runInContext('navigate("queue")', h.context);
-  assert.match(h.element("#content").innerHTML, /data-repair-sign-in="old"/);
+  assert.equal(vm.runInContext("queueExpanded", h.context), true);
+  assert.match(h.element("#queue-dock").innerHTML, /data-repair-sign-in="old"/);
   h.window.receive({ type: "jobs", data: [old, { ...downloading, state: "failed", urlSignInRequired: true, error: "Could not read cookies" }] });
   assert.equal(vm.runInContext("view", h.context), "settings");
   assert.match(h.element("#content").innerHTML, /id="sign-in-url" readonly value="https:\/\/example\.org\/watch"/);
   assert.match(h.element("#content").innerHTML, /Back to queue/);
   h.element("#url-sign-in-return").onclick();
-  assert.equal(vm.runInContext("view", h.context), "queue");
-  assert.match(h.element("#content").innerHTML, /data-repair-sign-in="current"/);
+  assert.equal(vm.runInContext("view", h.context), "new");
+  assert.equal(vm.runInContext("queueExpanded", h.context), true);
+  assert.match(h.element("#queue-dock").innerHTML, /data-repair-sign-in="current"/);
   assert.equal(vm.runInContext("urlDraft", h.context), "https://example.org/draft");
 });
 
@@ -1166,24 +1178,26 @@ test("blank names use the source title and new links reset the name draft", asyn
   assert.equal(vm.runInContext("urlTitle", h.context), "Lecture");
 });
 
-test("download progress appears in home and queue with bytes, speed, and ETA", async () => {
+test("download progress appears in minimized and expanded queue dock with bytes, speed, and ETA", async () => {
   const h = harness();
   await flush();
   const job = { id: "download", title: "Lecture", state: "downloading", progress: 0, download: { status: "downloading", downloaded: 1048576, total: 4194304, speed: 524288, eta: 6 } };
   h.window.receive({ type: "jobs", data: [job] });
-  const home = h.element("#home-queue").innerHTML;
-  assert.match(home, /value="0.25"/);
-  assert.match(home, /25%/);
-  assert.match(home, /1.0 MiB \/ 4.0 MiB/);
-  assert.match(home, /512.0 KiB\/s/);
-  assert.match(home, /ETA 00:06/);
-  vm.runInContext('navigate("queue")', h.context);
-  assert.match(h.element("#content").innerHTML, /Download progress/);
+  assert.match(h.element("#queue-dock").innerHTML, /25%/);
+  assert.match(h.element("#queue-dock").innerHTML, /width:25%/);
+
+  h.element("#queue-toggle").onclick();
+  const expanded = h.element("#queue-dock").innerHTML;
+  assert.match(expanded, /25%/);
+  assert.match(expanded, /1\.0 MiB of 4\.0 MiB/);
+  assert.match(expanded, /512\.0 KiB\/s/);
+  assert.match(expanded, /ETA 00:06/);
+
   job.download.total = 0;
   h.window.receive({ type: "jobs", data: [job] });
-  const queue = h.element("#content").innerHTML;
-  assert.match(queue, /<progress max="1"  aria-label="Download progress"/);
-  assert.doesNotMatch(queue, /25%|0%/);
+  const indeterminate = h.element("#queue-dock").innerHTML;
+  assert.match(indeterminate, /is-indeterminate/);
+  assert.doesNotMatch(indeterminate, /25%|0%/);
 });
 
 const pickerModels = {
@@ -1247,7 +1261,6 @@ test("settings default to Taglish and mark Everyday & live as the default model"
   const model = { id: "large-v3-turbo-q5", use: "Everyday & live", name: "Whisper Large v3 Turbo Q5", bytes: 574041195 };
   const h = harness({ snapshot: { model: { id: model.id, state: "missing" }, settings: {}, defaultModelId: model.id, modelCatalog: [model] } });
   await flush();
-  h.element("#show-import").onclick();
   assert.equal(h.element("#home-model-notice").hidden, false);
   assert.match(h.element("#home-model-notice").innerHTML, /Download Whisper Large v3 Turbo Q5 \(547\.4 MiB\)/);
   vm.runInContext('navigate("settings")', h.context);
@@ -1435,13 +1448,20 @@ test("ChatGPT enhancement confirms the account and gives usage limits a manage a
   assert.equal(h.requests.at(-1).action, "manageChatGPTUsage");
 });
 
-test("start meeting uses its own native action and the selected recording model", async () => {
-  const h = harness({ snapshot: pickerModels });
+test("clicking meeting opens a blank meeting notepad view without starting recording", async () => {
+  const blankMeeting = { id: "meeting-notepad", title: "Untitled meeting", type: "meeting", status: "draft", created: "2026-12-01T00:00:00Z", segments: [], meeting: {} };
+  const h = harness({ snapshot: { ...pickerModels, settings: { language: "auto", askModel: true } }, results: { createMeetingNote: blankMeeting, get: blankMeeting } });
   await flush();
-  h.element("#recording-model").onchange({ target: { value: "small-q5" } });
+  // Opening a meeting notepad works even before a recording model is picked.
+  assert.equal(h.element("#start-meeting").disabled, false);
+  assert.equal(h.element("#start-recording").disabled, true);
   await h.element("#start-meeting").onclick();
-  assert.equal(h.requests.find(r => r.action === "startMeeting").data, "small-q5");
-  assert.equal(h.requests.some(r => r.action === "start"), false);
+  assert.ok(h.requests.some(r => r.action === "createMeetingNote"));
+  assert.equal(h.requests.some(r => r.action === "start" || r.action === "startMeeting"), false);
+  assert.equal(vm.runInContext("view", h.context), "session");
+  assert.equal(vm.runInContext("selected.id", h.context), "meeting-notepad");
+  assert.equal(vm.runInContext("sessionViewMode(selected)", h.context), "notes");
+  assert.equal(h.element("#start-session-recording").hidden, false);
 });
 
 test("meeting notes preserve a local draft through native updates and navigation", async () => {
@@ -1588,7 +1608,7 @@ test("background transcript capture never scrolls notes mode and only follows an
   vm.runInContext('document.activeElement = null', h.context);
   h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "next-line", text: "More discussion", start: 2 } });
   assert.equal(h.element("#transcript-scroll").scrollTop, 10);
-  h.element("#open-split-view").onclick();
+  h.element("#view-mode-split").onclick();
   h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "visible-line", text: "Split view follows", start: 3 } });
   assert.equal(h.element("#transcript-scroll").scrollTop, 700);
   assert.equal(h.element("#content").scrollTop, 25);
@@ -1673,24 +1693,49 @@ test("meeting opens in notes mode first and switches cleanly to split and transc
   assert.equal(h.element("#transcript-pane").hidden, true);
   const footer = h.element("#session-tools");
   assert.equal(footer.hidden, false);
-  assert.equal(h.element("#notes-transcript-tools").hidden, false);
-  assert.equal(h.element("#transcript-export-tools").hidden, true);
+  assert.equal(h.element("#footer-copy-label").textContent, "Copy");
+  assert.equal(h.element("#footer-copy-chevron").hidden, false);
+  assert.equal(h.element("#footer-export-label").textContent, "Export Markdown…");
+  assert.equal(h.element("#footer-export-chevron").hidden, true);
+  assert.equal(h.element("#copy-notes-group").hidden, false);
+  assert.equal(h.element("#copy-transcript-group").hidden, true);
   const html = h.element("#content").innerHTML;
   assert.ok(html.indexOf('class="meeting-notebook"') < html.indexOf('class="meeting-transcript"'));
-  assert.match(footer.innerHTML, /id="open-split-view"/);
-  assert.match(footer.innerHTML, /id="open-transcript-view"/);
+  assert.doesNotMatch(html, /class="notebook-share-row"/);
+  assert.match(footer.innerHTML, /id="copy-meeting-rich"/);
+  assert.doesNotMatch(footer.innerHTML, /id="open-split-view"/);
+  assert.doesNotMatch(footer.innerHTML, /id="open-transcript-view"/);
 
-  h.element("#open-split-view").onclick();
+  h.element("#view-mode-split").onclick();
   assert.equal(h.element("#notebook-pane").hidden, false);
   assert.equal(h.element("#transcript-pane").hidden, false);
-  assert.equal(h.element("#notes-transcript-tools").hidden, true);
-  assert.equal(h.element("#transcript-export-tools").hidden, false);
+  assert.equal(footer.hidden, false);
+  assert.equal(h.element("#footer-copy-label").textContent, "Copy");
+  assert.equal(h.element("#footer-copy-chevron").hidden, false);
+  assert.equal(h.element("#footer-export-label").textContent, "Export");
+  assert.equal(h.element("#footer-export-chevron").hidden, false);
+  assert.equal(h.element("#copy-notes-group").hidden, false);
+  assert.equal(h.element("#copy-transcript-group").hidden, false);
+  assert.equal(h.element("#export-notes-group").hidden, false);
+  assert.equal(h.element("#export-transcript-group").hidden, false);
   assert.equal(h.element(".session-page").classList.contains("mode-split"), true);
+
+  h.element("#view-mode-transcript").onclick();
+  assert.equal(h.element("#notebook-pane").hidden, true);
+  assert.equal(h.element("#transcript-pane").hidden, false);
+  assert.equal(footer.hidden, false);
+  assert.equal(h.element("#footer-copy-label").textContent, "Copy transcript");
+  assert.equal(h.element("#footer-copy-chevron").hidden, true);
+  assert.equal(h.element("#footer-export-label").textContent, "Export");
+  assert.equal(h.element("#footer-export-chevron").hidden, false);
+  assert.equal(h.element("#export-notes-group").hidden, true);
+  assert.equal(h.element("#export-transcript-group").hidden, false);
 
   h.element("#view-mode-notes").onclick();
   assert.equal(h.element("#transcript-pane").hidden, true);
-  assert.equal(h.element("#notes-transcript-tools").hidden, false);
   assert.equal(footer.hidden, false);
+  assert.equal(h.element("#footer-export-label").textContent, "Export Markdown…");
+  assert.equal(h.element("#footer-export-chevron").hidden, true);
 
   vm.runInContext('navigate("history")', h.context);
   assert.equal(footer.hidden, true);
@@ -1708,7 +1753,7 @@ test("raw transcription opens its transcript visibly in transcript mode even whe
   assert.equal(h.element(".session-page").classList.contains("mode-transcript"), true);
 });
 
-test("transcript Back returns to its origin and restored transcripts return to history", async () => {
+test("transcript Back returns to Home and restored transcripts return to Home", async () => {
   const raw = { id: "raw", title: "Interview audio", type: "file", source: "/audio/interview.wav", created: "2026-11-15", segments: [] };
   const h = harness({ results: { get: raw } });
   await flush();
@@ -1717,14 +1762,14 @@ test("transcript Back returns to its origin and restored transcripts return to h
     await vm.runInContext('openSession("raw")', h.context);
     assert.match(h.element("#content").innerHTML, /id="back-from-transcript"/);
     h.element("#back-from-transcript").onclick();
-    assert.equal(vm.runInContext('view', h.context), origin);
+    assert.equal(vm.runInContext('view', h.context), "new");
     assert.equal(vm.runInContext('storage.getItem("selectedSession")', h.context), null);
   }
   const restored = harness({ snapshot: { sessions: [raw] }, results: { get: raw }, preferences: { selectedSession: "raw" } });
   await flush();
   assert.equal(vm.runInContext('view', restored.context), "session");
   restored.element("#back-from-transcript").onclick();
-  assert.equal(vm.runInContext('view', restored.context), "history");
+  assert.equal(vm.runInContext('view', restored.context), "new");
 });
 
 test("enhancement opens enhanced notes after completion while preserving the original", async () => {
@@ -1948,7 +1993,7 @@ test("Your notes previews the unsaved Markdown draft and saves its source when c
   assert.equal(editor.hidden, false);
 });
 
-test("home cards stay minimalist without subtitle clutter and discover microphones lazily", async () => {
+test("home command bar stays minimalist without legacy cards and discovers microphones lazily", async () => {
   const devices = [{ id: "1:Built-in Mic", name: "Built-in Mic" }, { id: "2:Studio USB", name: "Studio USB" }];
   const sessions = [
     { id: "m1", title: "Weekly Sync", type: "meeting", folder: "Product", created: "2026-12-01" },
@@ -1959,11 +2004,11 @@ test("home cards stay minimalist without subtitle clutter and discover microphon
   await flush();
 
   const home = h.element("#content").innerHTML;
-  const cardMatches = [...home.matchAll(/<section[^>]*class="home-action-card"[^>]*>([\s\S]*?)<\/section>/g)];
-  assert.equal(cardMatches.length, 3);
-  for (const [, cardHTML] of cardMatches) {
-    assert.doesNotMatch(cardHTML, /<p\b/);
-  }
+  assert.match(home, /class="command-bar"/);
+  assert.doesNotMatch(home, /class="home-action-card"/);
+  const commandBarMatch = home.match(/<section[^>]*class="command-bar"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(commandBarMatch);
+  assert.doesNotMatch(commandBarMatch[1], /<p\b/);
   // Microphones must not be probed at startup before user interaction.
   assert.equal(h.requests.some((r) => r.action === "listMicrophones"), false);
 
@@ -1974,14 +2019,14 @@ test("home cards stay minimalist without subtitle clutter and discover microphon
   await h.element("#mic-device").onchange();
   assert.equal(h.requests.findLast((r) => r.action === "audioSettings").data.audioDevice, "2:Studio USB");
 
-  h.element('[data-home-filter="meetings"]').onclick();
-  assert.match(h.element("#home-sessions").innerHTML, /data-open="m1"/);
-  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="l1"/);
-  h.element('[data-home-filter="transcripts"]').onclick();
-  assert.match(h.element("#home-sessions").innerHTML, /data-open="l1"/);
-  assert.doesNotMatch(h.element("#home-sessions").innerHTML, /data-open="m1"/);
+  h.element('[data-history-type="meetings"]').onclick();
+  assert.match(h.element("#history-results").innerHTML, /data-open="m1"/);
+  assert.doesNotMatch(h.element("#history-results").innerHTML, /data-open="l1"/);
+  h.element('[data-history-type="transcripts"]').onclick();
+  assert.match(h.element("#history-results").innerHTML, /data-open="l1"/);
+  assert.doesNotMatch(h.element("#history-results").innerHTML, /data-open="m1"/);
 
-  await h.element("#start-blank-meeting").onclick();
+  await h.element("#start-meeting").onclick();
   const created = h.requests.findLast((r) => r.action === "createMeetingNote");
   assert.ok(created);
   assert.equal(vm.runInContext("view", h.context), "session");
@@ -2291,4 +2336,118 @@ test("history search uses searchRich snippets/filters and full-tab settings save
 
   await h.element('[data-delete-template="custom-1"]').onclick();
   assert.equal(h.requests.findLast((r) => r.action === "deleteMeetingTemplate").data, "custom-1");
+});
+
+test("built-in custom dropdown renders app-styled options, supports keyboard navigation, and dispatches changes", async () => {
+  const h = harness();
+  await flush();
+  const select = h.document.createElement("select");
+  select.id = "test-dropdown";
+  select.setAttribute("aria-label", "Test choices");
+  select.innerHTML = '<option value="" disabled>Choose one</option><option value="alpha" data-menu-label="None">Group by</option><option value="beta">Beta</option>';
+  select.value = "alpha";
+  const changes = [];
+  select.onchange = (event) => changes.push(event.target.value);
+
+  let prevented = false;
+  h.listeners.get("mousedown")({ button: 0, target: select, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(select.classList.contains("is-select-open"), true);
+  assert.equal(select.getAttribute("aria-expanded"), "true");
+
+  const menu = vm.runInContext("customSelectMenu", h.context);
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.getAttribute("role"), "listbox");
+  assert.equal(menu.getAttribute("aria-label"), "Test choices");
+  const options = menu.querySelectorAll(".tala-select-option");
+  assert.equal(options.length, 3);
+  assert.equal(options[0].disabled, true);
+  assert.equal(options[1].textContent.trim(), "None");
+  assert.equal(options[1].getAttribute("aria-selected"), "true");
+  assert.equal(options[1].classList.contains("is-active"), true);
+
+  // Clicking a disabled option leaves the menu open and value unchanged.
+  menu.onclick({ target: options[0] });
+  assert.equal(menu.hidden, false);
+  assert.equal(select.value, "alpha");
+
+  // ArrowDown moves to Beta and Enter commits the change and closes the menu.
+  h.listeners.get("keydown")({ key: "ArrowDown", preventDefault() {}, stopPropagation() {} });
+  assert.equal(options[2].classList.contains("is-active"), true);
+  h.listeners.get("keydown")({ key: "Enter", preventDefault() {}, stopPropagation() {} });
+  assert.equal(select.value, "beta");
+  assert.deepEqual(changes, ["beta"]);
+  assert.equal(menu.hidden, true);
+  assert.equal(select.classList.contains("is-select-open"), false);
+
+  // Keyboard open with Space and dismiss with Escape without firing change.
+  h.listeners.get("keydown")({ key: " ", target: select, preventDefault() {}, stopPropagation() {} });
+  assert.equal(menu.hidden, false);
+  let stopped = false;
+  h.listeners.get("keydown")({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(changes, ["beta"]);
+});
+
+test("footer Copy and Export menus adapt to Notes, Split, and Transcript views with active-tab headings and disabled states", async () => {
+  const h = harness({ snapshot: { meetingSummary: summaryReady } });
+  await flush();
+  showMeeting(h, "meeting", { notes: "", summary: "## Enhanced summary" });
+  vm.runInContext("selected.segments.length = 0; syncSessionTools();", h.context);
+
+  // Neither notes nor transcript available in Notes mode -> both triggers disabled.
+  assert.equal(h.element("#footer-copy-btn").disabled, true);
+  assert.equal(h.element("#footer-export-btn").disabled, true);
+
+  // Switch to Enhanced notes tab -> headings update and Notes triggers enable.
+  h.element("#enhanced-notes-tab").onclick();
+  assert.equal(h.element("#copy-notes-heading").textContent, "Enhanced notes");
+  assert.equal(h.element("#export-notes-heading").textContent, "Enhanced notes");
+  assert.equal(h.element("#footer-copy-btn").disabled, false);
+  assert.equal(h.element("#footer-export-btn").disabled, false);
+
+  // Direct Export Markdown in Notes mode invokes export immediately without opening a menu.
+  await h.element("#footer-export-btn").onclick();
+  assert.equal(h.element("#footer-export-menu").hidden, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.requests.findLast((r) => r.action === "export").data)), { id: "meeting", format: "md", mode: "meeting" });
+
+  // Switch to Split mode with notes only -> Copy/Export open menus with dimmed Transcript group.
+  h.element("#view-mode-split").onclick();
+  assert.equal(h.element("#footer-copy-btn").disabled, false);
+  assert.equal(h.element("#copy-notes-group").classList.contains("is-disabled"), false);
+  assert.equal(h.element("#copy-transcript-group").classList.contains("is-disabled"), true);
+  assert.equal(h.element("#copy-transcript").disabled, true);
+  assert.equal(h.element("#export-transcript-srt").disabled, true);
+
+  // Opening Copy shows menu; opening Export closes Copy (only one open at a time).
+  h.element("#footer-copy-btn").onclick();
+  assert.equal(h.element("#footer-copy-menu").hidden, false);
+  h.element("#footer-export-btn").onclick();
+  assert.equal(h.element("#footer-copy-menu").hidden, true);
+  assert.equal(h.element("#footer-export-menu").hidden, false);
+
+  // Escape closes the open footer menu cleanly.
+  let escaped = false;
+  h.listeners.get("keydown")({ key: "Escape", preventDefault() {}, stopPropagation() { escaped = true; } });
+  assert.equal(escaped, true);
+  assert.equal(h.element("#footer-export-menu").hidden, true);
+
+  // Adding a transcript segment enables transcript items and direct Copy transcript in Transcript mode.
+  h.window.receive({ type: "segment", data: { sessionId: "meeting", id: "s1", source: "Mic", start: 0, text: "Hello world" } });
+  assert.equal(h.element("#copy-transcript-group").classList.contains("is-disabled"), false);
+  assert.equal(h.element("#export-transcript-srt").disabled, false);
+
+  h.element("#view-mode-transcript").onclick();
+  assert.equal(h.element("#footer-copy-btn").disabled, false);
+  await h.element("#footer-copy-btn").onclick();
+  assert.equal(h.element("#footer-copy-menu").hidden, true);
+  assert.equal(h.requests.findLast((r) => r.action === "copy").data.format, "txt");
+
+  // Exporting SRT from Export menu dispatches format "srt" and closes the menu.
+  h.element("#footer-export-btn").onclick();
+  assert.equal(h.element("#footer-export-menu").hidden, false);
+  await h.element("#export-transcript-srt").onclick();
+  assert.equal(h.element("#footer-export-menu").hidden, true);
+  assert.equal(h.requests.findLast((r) => r.action === "export").data.format, "srt");
 });

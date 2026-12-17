@@ -25,7 +25,7 @@ cp third_party/build-llama/bin/llama-server "$bundle/Contents/Helpers/llama-serv
 cp third_party/llama.cpp/LICENSE "$resources/llama.cpp-LICENSE.txt"
 cp third_party/llama.cpp/licenses/LICENSE-jsonhpp "$resources/llama.cpp-JSON-LICENSE.txt"
 cp third_party/llama.cpp/vendor/cpp-httplib/LICENSE "$resources/llama.cpp-HTTP-LICENSE.txt"
-cp internal/dashboard/assets/Manrope-OFL.txt "$resources/Manrope-OFL.txt"
+cp internal/dashboard/assets/PlusJakartaSans-OFL.txt "$resources/PlusJakartaSans-OFL.txt"
 
 # Build the Finder and Dock icon from the same artwork used on the product page.
 iconset="$stage/Tala.iconset"

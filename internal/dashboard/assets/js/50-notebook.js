@@ -136,6 +136,13 @@ function showNotebookPreview(node, source, placeholder, staticTasks = false) {
   if (empty) node.textContent = placeholder;
   else node.innerHTML = notebookMarkdown.render(source, { staticTasks });
 }
+function notebookCanShare(id = selected?.id) {
+  if (!selected || selected.id !== id) return false;
+  const tab = notebookTab(id);
+  const summary = state.meetingSummary || {};
+  const currentBusy = generatingMeetingSummaries.has(id) || (!!summary.busy && summary.sessionId === id);
+  return tab === "enhanced" ? !currentBusy && !!enhancedMeetingNotes(id).trim() : !!meetingNotes(id).trim();
+}
 function syncMeetingWorkspace() {
   if (view !== "session" || !selected || !$("#meeting-notes")) return;
   const id = selected.id, meeting = selected.meeting || {};
@@ -228,7 +235,7 @@ function syncMeetingWorkspace() {
       ? "Waiting for the first notes…"
       : "Your enhanced notes will appear here.", currentBusy || reverting);
   }
-  const canShare = tab === "enhanced" ? !currentBusy && !!enhancedMeetingNotes().trim() : !!meetingNotes().trim();
+  const canShare = notebookCanShare(id);
   for (const selector of ["#copy-meeting", "#copy-meeting-rich", "#export-meeting",
     "#copy-meeting-action", "#export-meeting-action"]) {
     $(selector).disabled = !canShare;
@@ -240,6 +247,7 @@ function syncMeetingWorkspace() {
   syncNotebookVersions(currentBusy || enhancedSaving || enhancedDirty);
   syncMeetingCitations(enhancedTab && !currentBusy ? meeting.evidence || [] : []);
   syncAskPanel();
+  syncFooterMenus();
 }
 
 function notebookHTML() {
@@ -281,11 +289,8 @@ function notebookHTML() {
     <div class="editor-mini-bar">
       <button id="insert-timestamp" hidden>${icon("clock")} Insert timestamp</button><button id="retry-save-notes" hidden>Retry save</button>
     </div>
-    <div class="notebook-share-row">
-      <button id="copy-meeting-rich">Copy rich text</button><button id="copy-meeting">Copy Markdown</button><button id="export-meeting">Export Markdown…</button>
-    </div>
     <details id="ask-meeting-panel" class="ask-panel">
-      <summary>Ask Tala</summary>
+      <summary>${icon("sparkle")}<span>Ask Tala</span></summary>
       <div class="ask-recipes">${state.askRecipes.map((recipe) =>
         `<button type="button" class="ask-recipe-chip" data-ask-recipe="${escape(recipe.id)}" title="${escape(recipe.description)}">${escape(recipe.label)}</button>`).join("")}</div>
       <form class="ask-input-row" id="ask-meeting-form">
@@ -380,7 +385,10 @@ function bindMeetingWorkspace() {
   for (const [selector, operation] of [
     ["#copy-meeting-rich", "copyRich"], ["#copy-meeting-action", "copyRich"], ["#copy-meeting", "copy"],
     ["#export-meeting", "export"], ["#export-meeting-action", "export"],
-  ]) $(selector).onclick = () => shareNotebook(id, operation);
+  ]) $(selector).onclick = () => {
+    closeFooterMenus(false);
+    return shareNotebook(id, operation);
+  };
   bindAskPanel(id);
   if (meetingDrafts.has(id) && !meetingSaveErrors.has(id)) queueNotebookSave(id, false);
   if (enhancedMeetingDrafts.has(id) && !enhancedSaveErrors.has(id)) {
