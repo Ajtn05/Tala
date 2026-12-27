@@ -134,18 +134,24 @@
               <p><time>00:21</time><span>I’ll export the responses that night.</span></p>
             </template>
           </div>
-          <figcaption hidden>
-            <div class="cast" role="group" aria-label="Jump to a sample conversation">
-              <button type="button" data-session="lecture" data-name="Janelle L." data-query="deadline" data-message="Hi, kailan daw deadline?">JL</button>
-              <button type="button" lang="en" data-session="study" data-name="Jennel L." data-query="library" data-message="Are we meeting at the library?" style="--tint: #e1caff">JL</button>
-              <button type="button" lang="en" data-session="study" data-name="Elissa C." data-query="topic" data-message="What’s tomorrow’s topic?" style="--tint: #c4ebff">EC</button>
-              <button type="button" data-session="interview" data-name="Giaco L." data-query="group work" data-message="Saan daw pag group work?" style="--tint: #b3edda">GL</button>
-              <button type="button" data-session="fair" data-name="Casie R." data-query="room" data-message="Anong room sa Friday?" style="--tint: #ffe493">CR</button>
-              <button type="button" data-session="fair" data-name="Gabby R." data-query="setup" data-message="What time ang setup?" style="--tint: #ffcfad">GR</button>
-              <button type="button" data-session="fair" data-name="Yasmeen M." data-query="sign-ups" data-message="Until when ang sign-ups?" style="--tint: #c4d3ff">YM</button>
+          <figcaption class="conversations" hidden>
+            <button type="button" id="previous-conversation" aria-label="Previous conversation">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            </button>
+            <div class="conversation-picker">
+              <select id="conversation" aria-label="Choose a demo conversation">
+                <option data-session="lecture" data-query="deadline" data-message="Hi, kailan daw deadline?">Janelle L.</option>
+                <option data-lang="en" data-session="study" data-query="library" data-message="Are we meeting at the library?" style="--tint: #e1caff">Jennel L.</option>
+                <option data-lang="en" data-session="study" data-query="topic" data-message="What’s tomorrow’s topic?" style="--tint: #c4ebff">Elissa C.</option>
+                <option data-session="interview" data-query="group work" data-message="Saan daw pag group work?" style="--tint: #b3edda">Giaco L.</option>
+                <option data-session="fair" data-query="room" data-message="Anong room sa Friday?" style="--tint: #ffe493">Casie R.</option>
+                <option data-session="fair" data-query="setup" data-message="What time ang setup?" style="--tint: #ffcfad">Gabby R.</option>
+                <option data-session="fair" data-query="sign-ups" data-message="Until when ang sign-ups?" style="--tint: #c4d3ff">Yasmeen M.</option>
+              </select>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
             </div>
-            <button type="button" id="replay" aria-label="Replay demo" title="Replay demo">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>
+            <button type="button" id="next-conversation" aria-label="Next conversation">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
             </button>
           </figcaption>
         </figure>

@@ -13,8 +13,7 @@ const box = demo.querySelector(".search-box");
 const input = box.querySelector("input");
 const count = box.querySelector("output");
 const [prev, next, closeSearch] = box.querySelectorAll("button");
-const [format, size] = demo.querySelectorAll("select");
-const replay = demo.querySelector("#replay");
+const [format, size] = demo.querySelectorAll(".toolbar select");
 const tryDemo = document.querySelector("#try-demo");
 let hits = [];
 let active = 0;
@@ -95,7 +94,12 @@ function openSession(row) {
 }
 // Each conversation searches one of the same sessions you can open by hand.
 const chat = demo.querySelector(".chat");
-const cast = [...demo.querySelectorAll(".cast button")];
+const picker = demo.querySelector("#conversation");
+const conversations = [...picker.options];
+for (const option of conversations) {
+  const { query } = option.dataset;
+  option.label = option.text + " · " + query[0].toUpperCase() + query.slice(1);
+}
 const transcript = demo.querySelector(".transcript");
 const hold = 3200;
 let scene = 0;
@@ -105,16 +109,16 @@ let timer;
 
 function setSpeaker(index) {
   scene = index;
-  const speaker = cast[index];
-  const { name, message } = speaker.dataset;
-  chat.querySelector(".monogram").textContent = speaker.textContent;
+  picker.selectedIndex = index;
+  const speaker = conversations[index];
+  const name = speaker.text;
+  chat.querySelector(".monogram").textContent = name.split(" ").map(word => word[0]).join("");
   chat.style.setProperty("--tint", speaker.style.getPropertyValue("--tint"));
   chat.querySelector(".chat-label").textContent = name;
   const bubble = chat.querySelector("[lang]");
-  bubble.lang = speaker.lang || "fil";
-  bubble.textContent = message;
+  bubble.lang = speaker.dataset.lang || "fil";
+  bubble.textContent = speaker.dataset.message;
   chat.querySelector(".heart").hidden = index !== 0;
-  cast.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
   if (!motionOff.matches) {
     chat.animate([
       { opacity: 0, translate: "0 -16px", scale: .94 },
@@ -126,7 +130,7 @@ function setSpeaker(index) {
 
 function openConversation(index) {
   setSpeaker(index);
-  const row = rows.find(item => item.dataset.session === cast[index].dataset.session);
+  const row = rows.find(item => item.dataset.session === conversations[index].dataset.session);
   if (!sessions.hidden || row !== currentRow) openSession(row);
   showSearch(true);
   input.value = "";
@@ -134,7 +138,7 @@ function openConversation(index) {
 }
 
 function fillQuery(length) {
-  input.value = cast[scene].dataset.query.slice(0, length);
+  input.value = conversations[scene].dataset.query.slice(0, length);
   search();
 }
 
@@ -143,6 +147,7 @@ function syncPlayback() {
   clearTimeout(timer);
   const playing = pending !== null && inView && !document.hidden;
   demo.classList.toggle("playing", playing);
+  chat.setAttribute("aria-live", pending ? "off" : "polite");
   count.setAttribute("aria-live", pending ? "off" : "polite");
   if (playing) timer = setTimeout(pending.action, pending.delay);
 }
@@ -157,8 +162,12 @@ function stopPlayback() {
   syncPlayback();
 }
 
+function adjacentConversation(delta) {
+  return (scene + delta + conversations.length) % conversations.length;
+}
+
 function advance() {
-  const index = (scene + 1) % cast.length;
+  const index = adjacentConversation(1);
   openConversation(index);
   if (motionOff.matches) {
     fillQuery();
@@ -169,11 +178,11 @@ function advance() {
   }
 }
 
-function typeQuery(returningToJL = false) {
+function typeQuery(returningToStart = false) {
   fillQuery(input.value.length + 1);
-  if (input.value !== cast[scene].dataset.query) {
-    schedule(() => typeQuery(returningToJL), 85);
-  } else if (returningToJL) {
+  if (input.value !== conversations[scene].dataset.query) {
+    schedule(() => typeQuery(returningToStart), 85);
+  } else if (returningToStart) {
     stopPlayback();
   } else {
     schedule(advance, hold);
@@ -197,16 +206,19 @@ function play() {
   }, 1050);
 }
 
-cast.forEach((button, index) => {
-  const label = button.dataset.name + " · " + button.dataset.message;
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.onclick = () => {
-    stopPlayback();
-    openConversation(index);
-    fillQuery();
-  };
-});
+function chooseConversation(index) {
+  stopPlayback();
+  openConversation(index);
+  fillQuery();
+}
+
+// Keep the selection stable while the native menu is open.
+picker.onfocus = () => {
+  if (pending) chooseConversation(scene);
+};
+picker.onchange = () => chooseConversation(picker.selectedIndex);
+demo.querySelector("#previous-conversation").onclick = () => chooseConversation(adjacentConversation(-1));
+demo.querySelector("#next-conversation").onclick = () => chooseConversation(adjacentConversation(1));
 
 back.onclick = () => {
   showHome();
@@ -214,7 +226,7 @@ back.onclick = () => {
 };
 rows.forEach(row => {
   row.onclick = () => {
-    setSpeaker(cast.findIndex(button => button.dataset.session === row.dataset.session));
+    setSpeaker(conversations.findIndex(option => option.dataset.session === row.dataset.session));
     openSession(row);
     find.focus({ preventScroll: true });
   };
@@ -260,16 +272,12 @@ size.onchange = () => {
   lines.style.fontSize = size.value + "px";
   centerHit();
 };
-function replayFromStart() {
+tryDemo.onclick = event => {
+  event.preventDefault();
   stopPlayback();
   demo.scrollIntoView({ block: "center", behavior: motionOff.matches ? "instant" : "smooth" });
   play();
-}
-tryDemo.onclick = event => {
-  event.preventDefault();
-  replayFromStart();
 };
-replay.onclick = replayFromStart;
 motionOff.onchange = () => {
   tilt(0, 0);
   if (motionOff.matches && pending) {

@@ -329,41 +329,46 @@ h3 { font-size: 1.12rem; line-height: 1.35; letter-spacing: -.025em; }
 .lines.continuous p { display: inline; }
 mark { background: #ffe476; border-radius: 2px; color: inherit; }
 mark.active { background: #f59e0b; }
-.class-preview figcaption, .cast {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: clamp(.25rem, .55vw, .5rem);
+.conversations {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  width: min(100%, 20rem);
+  margin: 1.6rem auto 0;
+  background: #ffffffd9;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  box-shadow: 0 3px 8px #2819600a;
 }
-.class-preview figcaption {
-  margin-top: 1.6rem;
-  --size: clamp(1.85rem, 3.1vw, 2.25rem);
-}
-.class-preview figcaption button {
+.conversations button {
   display: grid;
   place-items: center;
-  width: var(--size);
-  aspect-ratio: 1;
+  height: 2.75rem;
   border-radius: 50%;
-  color: var(--ink);
-  font-size: .77rem;
-  font-weight: 800;
+  color: var(--accent);
 }
-.cast {
-  margin-right: .35rem;
-  padding-right: .75rem;
-  border-right: 1px solid #bbb9d7;
+.conversations button:hover { background: var(--lilac); }
+.conversations svg { width: 1.15rem; height: 1.15rem; }
+.conversation-picker { position: relative; }
+.conversation-picker select {
+  width: 100%;
+  height: 100%;
+  padding: 0 1.5rem 0 .25rem;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-weight: 750;
+  font-size: clamp(.8rem, 3.9vw, .9rem);
+  cursor: pointer;
 }
-.cast button {
-  background: linear-gradient(150deg, #ffffff8a, transparent), var(--tint, #ffb1ce);
-  box-shadow: inset 0 0 0 1px #22204d10, inset 0 -2px 0 #22204d12;
+.conversation-picker select:hover { color: var(--accent); }
+.conversation-picker svg {
+  position: absolute;
+  top: 50%;
+  right: .3rem;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
-.cast [aria-pressed="true"] {
-  box-shadow: 0 0 0 2px white, 0 0 0 4px var(--accent);
-}
-.class-preview figcaption button:hover { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
-#replay { background: #ffffffb3; color: var(--accent); }
-#replay svg { width: 1.1rem; height: 1.1rem; }
 .class-preview .monogram {
   color: var(--ink);
   background: linear-gradient(145deg, #ffffffaa, transparent), var(--tint, #ffb1ce);
@@ -721,9 +726,6 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   .toolbar > span { white-space: nowrap; }
   .toolbar:has(.search-box:not([hidden])) > span { display: none; }
   .search-box, .search-box input { flex: 1; }
-  .class-preview figcaption { --size: clamp(1.6rem, 8.1vw, 2.25rem); }
-  .class-preview figcaption button { font-size: clamp(.66rem, 3vw, .77rem); }
-  .cast { padding-right: .5rem; margin-right: .15rem; }
 }
 @media (max-width: 29rem) {
   .lines { height: 12.8rem; }
