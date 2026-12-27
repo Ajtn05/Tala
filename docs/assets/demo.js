@@ -113,7 +113,9 @@ function setSpeaker(index) {
   chat.querySelector(".monogram").textContent = speaker.textContent;
   chat.style.setProperty("--tint", speaker.style.getPropertyValue("--tint"));
   chat.querySelector(".chat-label").textContent = name;
-  chat.querySelector("[lang]").textContent = message;
+  const bubble = chat.querySelector("[lang]");
+  bubble.lang = speaker.lang || "fil";
+  bubble.textContent = message;
   chat.querySelector(".heart").hidden = index !== 0;
   chat.querySelector(".avatar img").hidden = index !== 0;
   cast.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
