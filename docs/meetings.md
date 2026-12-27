@@ -6,22 +6,21 @@ The meeting workflow centers the user's written notes. Write in the notebook and
 
 ## Use the workspace
 
-1. On macOS, click **Meeting** in the Home command bar to open a meeting notebook, and click **Start recording** inside the session whenever you want to capture microphone and system audio. You can **Pause**/**Resume** recording at any time.
-2. Write in **Your notes** while transcription runs in the background. Indentation (`Tab`/`Shift+Tab`), list continuation (`Enter`), `[MM:SS]` timestamp insertion (`⌘T`), and debounced autosave keep drafts safe across navigation and restarts.
-3. Choose a built-in or custom template, then click **Enhance notes**. Cloud providers (Google Gemini, OpenAI, Anthropic Claude, or a connected ChatGPT plan) can enhance or answer **Ask Tala** requests while live Whisper recording is active; local **Qwen3.5 4B Q4** runs after capture stops.
-4. In **Enhanced notes**, click any transcript citation chip to open **Split** view and highlight the source segment, revert between saved versions in the version picker, toggle task checkboxes interactively, or use the fixed **Copy** and **Export** bottom bar (for rich text, Markdown, or transcript formats). You can switch to **Notes**, **Split**, or **Transcript** at any time; file and live transcription sessions still open in full-height **Transcript** mode by default.
+1. On Mac, choose **New note** or open an event under **Coming up**. Calendar access is optional. Click **Record** in the dock when you’re ready.
+2. Write in **My notes** while transcription runs in the background. Type `/` for formatting commands, use `Tab` or `Shift+Tab` to change list indentation, and insert a live timestamp with `⌘T`.
+3. Stop recording, select a template from the arrow beside **Enhance**, then click **Enhance**. Choose a local or hosted provider in **Settings → AI Notes**.
+4. In **Enhanced**, click a source to open the matching passage in **Split**. Use the session menu for **Version history**. Open **Ask** in the dock to ask a question or draft a follow-up.
+5. Choose **Copy or export** in the dock to share notes or the transcript. Double-click a transcript passage to correct it.
 
 The notebook also works on existing sessions, including file and URL imports. Enhancement preserves original note lines, headings, and their order, adding relevant details under those notes. With no written notes, Tala creates an overview and organizes the transcript's substantive points, decisions, actions, and open questions. The default prompt asks the model for plain text in each field, and Tala adds the headings and bullets. Failed or canceled enhancement preserves the last saved version. Changes to original notes or corrected transcript text mark an older enhancement as out of date.
 
-Write Markdown in either notebook and choose **Preview Markdown** to see headings, emphasis, lists, checkboxes, tables, links, quotes, and code. The preview can show unsaved edits. **Copy notes** and **Export Markdown…** preserve the Markdown source. Change task checkboxes in the editor with `- [ ]` and `- [x]`. Preview links open in your default browser, and image references show their alt text.
-
-Use **Back** at the top of a session to return to the view you opened it from (restored sessions return to **Sessions**), and use the folder pill beneath the title to organize notes by folder.
+Both notebooks show formatting as you type. Click a task checkbox to update it. Use **Back** to return to Home and the folder control beneath the session title to organize your work.
 
 ## Customize the prompts
 
-Open **Settings → Meeting notes → Note style and prompts** and choose a **Note style**. **Topic notes** produces a complete notebook organized by subject, with supporting sub-bullets and relevant next steps. **Topic notes refined** uses the tested revision that emphasizes direct wording, precise source details, and explicit commitments. Both work with written notes or an empty notebook and all supported providers. Select **Save prompts** to apply the choice.
+Open **Settings → AI Notes → Note style & custom prompts** and choose a **Note style**. **Topic notes** produces a complete notebook organized by subject, with supporting sub-bullets and relevant next steps. **Topic notes refined** uses the tested revision that emphasizes direct wording, precise source details, and explicit commitments. Both work with written notes or an empty notebook and all supported providers. Select **Save prompts** to apply the choice.
 
-Choose **Keep original outline** to use custom instructions for an empty notebook or a notebook with written notes. Use **Reset to default** and save to restore Tala’s instructions for that mode. Tala retains your custom text when you switch to a topic style.
+Choose **Keep original outline** to use custom instructions for an empty notebook or a notebook with written notes. Use **Reset** and save to restore Tala’s instructions for that mode. Tala retains your custom text when you switch to a topic style.
 
 Long results can span multiple model requests. If two partial summaries are too large to combine in one request, Tala keeps both in the final notes. Each request uses the selected model’s context and output token budgets.
 
@@ -29,15 +28,15 @@ Long results can span multiple model requests. If two partial summaries are too 
 
 ### Use your ChatGPT plan
 
-1. In **Settings → Meeting notes**, choose **ChatGPT plan** and click **Continue with ChatGPT**. In your browser, sign in, choose your workspace, and allow ChatGPT plan usage.
-2. Return to Tala, choose a model from your account’s list, and click **Save provider**. Each enhancement asks you to confirm sending your notes and transcript text to OpenAI. ChatGPT plan limits and eligible credits apply. [ChatGPT plan usage](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+1. In **Settings → AI Notes**, choose **ChatGPT plan** and click **Continue with ChatGPT**. In your browser, sign in, choose your workspace, and allow ChatGPT plan usage.
+2. Return to Tala, choose a model from your account’s list, and click **Save provider**. By default, each enhancement asks you to confirm sending your notes and transcript text to OpenAI. ChatGPT plan limits and eligible credits apply. [ChatGPT plan usage](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
 3. Use **Manage usage** to see your limits or **Sign out** to disconnect the renewable session. To connect another account or workspace, choose **Connect an account…** in the account picker and continue with ChatGPT.
 
 Tala stores the account label and OAuth connection in macOS Keychain. It uses the connection for meeting note enhancement and model discovery. You can revoke Tala’s access from your ChatGPT settings. [OpenAI privacy policy](https://openai.com/policies/privacy-policy/)
 
 ### Use an API key
 
-In **Settings → Meeting notes**, select a provider, paste your API key, and choose **Save provider**. Leave **Model ID** blank to use the model listed below. You can also enter a text model ID that supports structured outputs and is available to your API account. Tala stores keys in macOS Keychain. Select a provider to replace or remove its saved key.
+In **Settings → AI Notes**, select a provider, paste your API key, and choose **Save provider**. Leave **Model ID** blank to use the model listed below. You can also enter a text model ID that supports structured outputs and is available to your API account. Tala stores keys in macOS Keychain. Select a provider to replace or remove its saved key.
 
 | Provider | Default model | API key and usage |
 | --- | --- | --- |
@@ -47,7 +46,7 @@ In **Settings → Meeting notes**, select a provider, paste your API key, and ch
 
 Claude enhancement uses a Claude Console API key. Anthropic’s linked billing beta is for Claude Console organizations and requires separate app registration and a backend. [Claude Platform OAuth](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview)
 
-Each hosted enhancement asks you to confirm sending that meeting’s notes and transcript text to the selected provider. Audio capture and Whisper transcription run on your Mac. A long meeting can require multiple API requests. Provider quota, data terms, and charges apply. Choose **Local · Qwen3.5 4B Q4** for offline enhancement.
+Unless you turn on **Skip cloud confirmation**, each hosted enhancement asks you to confirm sending that meeting’s notes and transcript text to the selected provider. Audio capture and Whisper transcription run on your Mac. A long meeting can require multiple API requests. Provider quota, data terms, and charges apply. Choose **Local · Qwen3.5 4B Q4** for offline enhancement.
 
 ## Implementation
 
