@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := build
 GO := $(if $(wildcard .tools/go/bin/go),.tools/go/bin/go,go)
 PNPM := $(if $(shell command -v pnpm 2>/dev/null),pnpm,npm)
 NATIVE := $(CURDIR)/third_party
@@ -26,7 +27,11 @@ web-build:
 web-dev:
 	cd web && $(PNPM) run dev
 
-build: web-build
+ifeq ($(shell uname -s),Darwin)
+build test: web-build
+endif
+
+build:
 	$(GO) build -o tala ./cmd/tala
 
 setup:
