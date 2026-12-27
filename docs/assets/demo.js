@@ -4,7 +4,9 @@ const motionOff = matchMedia("(prefers-reduced-motion: reduce)");
 const lines = demo.querySelector(".lines");
 const sessions = demo.querySelector(".sessions");
 const rows = [...sessions.querySelectorAll("button")];
-const samples = [lines.cloneNode(true), ...Array.from(demo.querySelectorAll("template"), t => t.content)];
+const samples = { lecture: lines.cloneNode(true) };
+for (const template of demo.querySelectorAll("template")) samples[template.id] = template.content;
+let currentRow = rows[0];
 const back = demo.querySelector("#back");
 const find = demo.querySelector("#find");
 const box = demo.querySelector(".search-box");
@@ -16,7 +18,6 @@ const replay = demo.querySelector("#replay");
 const tryDemo = document.querySelector("#try-demo");
 let hits = [];
 let active = 0;
-let timer;
 
 function centerHit() {
   const hit = hits[active];
@@ -72,14 +73,14 @@ function showHome() {
   back.hidden = true;
   sessions.hidden = false;
 }
-function openSession(index) {
-  const row = rows[index];
+function openSession(row) {
+  currentRow = row;
   const title = row.querySelector("strong").textContent;
   demo.querySelector(".session h3").textContent = title;
   demo.querySelector(".session p").replaceChildren(
     row.querySelector("small").textContent + " ", row.querySelector("span").cloneNode(true)
   );
-  lines.replaceChildren(...samples[index].cloneNode(true).childNodes);
+  lines.replaceChildren(...samples[row.dataset.session].cloneNode(true).childNodes);
   const highlight = lines.querySelector("mark");
   if (highlight) highlight.replaceWith(highlight.textContent);
   lines.setAttribute("aria-label", title + " transcript");
@@ -92,58 +93,167 @@ function openSession(index) {
   back.hidden = false;
   lines.scrollTop = 0;
 }
+// Each conversation searches one of the same sessions you can open by hand.
+const chat = demo.querySelector(".chat");
+const cast = [...demo.querySelectorAll(".cast button")];
+const playback = demo.querySelector("#playback");
+const transcript = demo.querySelector(".transcript");
+const hold = 3200;
+let scene = 0;
+let running = false;
+let inView = false;
+let pending = null;
+let timer;
+
+function setSpeaker(index) {
+  demo.classList.remove("opening");
+  scene = index;
+  const speaker = cast[index];
+  const { name, message } = speaker.dataset;
+  chat.querySelector(".monogram").textContent = speaker.textContent;
+  chat.style.setProperty("--tint", speaker.style.getPropertyValue("--tint"));
+  chat.querySelector(".chat-label").textContent = name;
+  chat.querySelector("[lang]").textContent = message;
+  chat.querySelector(".heart").hidden = index !== 0;
+  chat.querySelector(".avatar img").hidden = index !== 0;
+  cast.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+  if (!motionOff.matches) {
+    chat.animate([
+      { opacity: 0, translate: "0 -16px", scale: .94 },
+      { opacity: 1, translate: "0 3px", scale: 1.02, offset: .7 },
+      { opacity: 1, translate: "0 0", scale: 1 }
+    ], { duration: 450, easing: "ease-out" });
+  }
+}
+
+function openConversation(index) {
+  setSpeaker(index);
+  const row = rows.find(item => item.dataset.session === cast[index].dataset.session);
+  if (!sessions.hidden || row !== currentRow) openSession(row);
+  showSearch(true);
+  input.value = "";
+  search();
+}
+
+function fillQuery(length) {
+  input.value = cast[scene].dataset.query.slice(0, length);
+  search();
+}
+
+// Keep just one pending step so pausing mid-word never loses the current query.
+function syncPlayback() {
+  clearTimeout(timer);
+  const playing = running && inView && !document.hidden;
+  demo.classList.toggle("playing", playing);
+  const label = running ? "Pause demo" : pending ? "Resume demo" : "Play demo";
+  playback.title = label;
+  playback.setAttribute("aria-label", label);
+  playback.dataset.running = String(running);
+  count.setAttribute("aria-live", running ? "off" : "polite");
+  if (playing && pending) timer = setTimeout(pending.action, pending.delay);
+}
+
+function schedule(action, delay) {
+  pending = { action, delay };
+  syncPlayback();
+}
+
+function stopPlayback() {
+  pending = null;
+  running = false;
+  syncPlayback();
+}
+
+function advance() {
+  const index = (scene + 1) % cast.length;
+  openConversation(index);
+  if (motionOff.matches) {
+    fillQuery();
+    if (index === 0) stopPlayback();
+    else schedule(advance, hold);
+  } else {
+    schedule(() => typeQuery(index === 0), 400);
+  }
+}
+
+function typeQuery(returningToJL = false) {
+  fillQuery(input.value.length + 1);
+  if (input.value !== cast[scene].dataset.query) {
+    schedule(() => typeQuery(returningToJL), 85);
+  } else if (returningToJL) {
+    stopPlayback();
+  } else {
+    schedule(advance, hold);
+  }
+}
+
+function play() {
+  running = true;
+  if (motionOff.matches) {
+    openConversation(0);
+    fillQuery();
+    schedule(advance, hold);
+    return;
+  }
+  setSpeaker(0);
+  demo.classList.add("opening");
+  showHome();
+  sessions.scrollTop = 0;
+  schedule(() => {
+    openSession(rows[0]);
+    showSearch(true);
+    schedule(typeQuery, 400);
+  }, 1050);
+}
+
+playback.onclick = () => {
+  if (!pending) {
+    play();
+    return;
+  }
+  running = !running;
+  syncPlayback();
+};
+
+cast.forEach((button, index) => {
+  const label = button.dataset.name + " · " + button.dataset.message;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.onclick = () => {
+    stopPlayback();
+    openConversation(index);
+    fillQuery();
+    schedule(advance, hold);
+  };
+});
+
 back.onclick = () => {
   showHome();
-  rows[0].focus({ preventScroll: true });
+  currentRow.focus({ preventScroll: true });
 };
-rows.forEach((row, index) => {
+rows.forEach(row => {
   row.onclick = () => {
-    openSession(index);
+    setSpeaker(cast.findIndex(button => button.dataset.session === row.dataset.session));
+    openSession(row);
     find.focus({ preventScroll: true });
   };
 });
-function stop() {
-  observer.disconnect();
-  clearTimeout(timer);
-  demo.classList.remove("playing");
-}
-function play() {
-  stop();
-  openSession(0);
-  const word = "deadline";
-  if (motionOff.matches) {
-    showSearch(true);
-    input.value = word;
-    search();
-    return;
-  }
-  demo.classList.add("playing");
-  function type() {
-    showSearch(true);
-    input.value = word.slice(0, input.value.length + 1);
-    search();
-    timer = input.value === word ? setTimeout(stop, 1400) : setTimeout(type, 105);
-  }
-  showHome();
-  timer = setTimeout(() => {
-    openSession(0);
-    timer = setTimeout(type, 500);
-  }, 1150);
-}
-
-const observer = new IntersectionObserver(entries => {
-  if (entries[0].intersectionRatio >= .35) play();
+// Let touch users scroll the page past the demo without cancelling the tour.
+transcript.addEventListener("click", stopPlayback);
+transcript.addEventListener("focusin", stopPlayback);
+lines.addEventListener("wheel", stopPlayback, { passive: true });
+const observer = new IntersectionObserver(([entry]) => {
+  inView = entry.intersectionRatio >= .35;
+  syncPlayback();
 }, { threshold: .35 });
-for (const event of ["pointerdown", "focusin", "wheel"]) {
-  demo.addEventListener(event, stop, { passive: true });
-}
+document.addEventListener("visibilitychange", syncPlayback);
 demo.addEventListener("keydown", event => {
   if (!back.hidden && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
     event.preventDefault();
     find.click();
   }
 });
-input.oninput = search;
+input.oninput = () => { stopPlayback(); search(); };
 input.onkeydown = event => {
   if (event.key === "Enter") step(event.shiftKey ? -1 : 1);
   if (event.key === "Escape") closeSearch.click();
@@ -169,27 +279,23 @@ size.onchange = () => {
   lines.style.fontSize = size.value + "px";
   centerHit();
 };
-tryDemo.onclick = event => {
-  event.preventDefault();
-  const playing = demo.classList.contains("playing");
-  stop();
-  if (back.hidden || !input.value || playing) {
-    openSession(0);
-    input.value = "deadline";
-    search();
-  }
-  demo.scrollIntoView({ block: "center", behavior: motionOff.matches ? "instant" : "smooth" });
-  showSearch(true);
-  input.focus({ preventScroll: true });
-  input.select();
-};
-replay.onclick = () => {
+function replayFromStart() {
+  stopPlayback();
   demo.scrollIntoView({ block: "center", behavior: motionOff.matches ? "instant" : "smooth" });
   play();
+}
+tryDemo.onclick = event => {
+  event.preventDefault();
+  replayFromStart();
 };
+replay.onclick = replayFromStart;
 motionOff.onchange = () => {
   tilt(0, 0);
-  if (demo.classList.contains("playing")) play();
+  if (motionOff.matches && pending) {
+    stopPlayback();
+    openConversation(0);
+    fillQuery();
+  }
 };
 
 const heights = [9, 18, 35, 58, 41, 20, 32, 64, 87, 47, 36, 60, 75, 44, 25,
@@ -214,5 +320,12 @@ demo.onpointermove = event => {
   tilt((event.clientX - rect.left) / rect.width - .5, (event.clientY - rect.top) / rect.height - .5);
 };
 demo.onpointerleave = () => tilt(0, 0);
-back.hidden = demo.querySelector(".toolbar").hidden = replay.hidden = tryDemo.hidden = false;
+back.hidden = demo.querySelector(".toolbar").hidden = demo.querySelector("figcaption").hidden = tryDemo.hidden = false;
+if (motionOff.matches) {
+  openConversation(0);
+  fillQuery();
+  stopPlayback();
+} else {
+  play();
+}
 observer.observe(demo);
