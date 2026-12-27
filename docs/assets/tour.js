@@ -1,3 +1,8 @@
+// Show the text fallback if a screenshot fails, without flashing it during loading.
+document.addEventListener("error", event => {
+  if (event.target instanceof HTMLImageElement) event.target.classList.add("failed");
+}, true);
+
 // Leave all screenshots and descriptions accessible when scripts are disabled.
 for (const tour of document.querySelectorAll(".tour")) {
   const choices = tour.querySelectorAll("button[aria-controls]");

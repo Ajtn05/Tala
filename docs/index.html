@@ -33,7 +33,7 @@
     <section class="hero" aria-labelledby="title">
       <div class="wrap introduction">
         <div class="intro-copy">
-          <h1 id="title" lang="fil">Wait, ano ulit <span>sinabi ni sir?<svg aria-hidden="true" viewBox="0 0 310 25" fill="none"><path d="M6 20Q96 -4 302 10Q144 8 71 21" stroke="#ffce39" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></h1>
+          <h1 id="title" lang="fil">Wait, ano ulit <span>sinabi ni sir?</span></h1>
           <p class="intro-description">Record lectures and org meetings, then search what was said. Tala transcribes English, Filipino, and Taglish right on your computer.</p>
           <div class="actions">
             <a class="button primary" href="#installation">
@@ -49,10 +49,7 @@
         <figure class="class-preview" id="demo" aria-label="Interactive sample transcript">
           <div class="wave" aria-hidden="true"></div>
           <div class="chat">
-            <span class="avatar">
-              <span class="monogram">JL</span>
-              <img src="assets/crush.svg" width="48" height="48" alt="">
-            </span>
+            <span class="monogram">JL</span>
             <div>
               <p class="chat-label">Janelle L.</p>
               <p lang="fil">Hi, kailan daw deadline?</p>
@@ -140,17 +137,13 @@
           <figcaption hidden>
             <div class="cast" role="group" aria-label="Jump to a sample conversation">
               <button type="button" data-session="lecture" data-name="Janelle L." data-query="deadline" data-message="Hi, kailan daw deadline?">JL</button>
-              <button type="button" lang="en" data-session="study" data-name="Jennel L." data-query="library" data-message="Are we meeting at the library?" style="--tint: #e1caff">J</button>
-              <button type="button" lang="en" data-session="study" data-name="Elissa C." data-query="topic" data-message="What’s tomorrow’s topic?" style="--tint: #c4ebff">E</button>
+              <button type="button" lang="en" data-session="study" data-name="Jennel L." data-query="library" data-message="Are we meeting at the library?" style="--tint: #e1caff">JL</button>
+              <button type="button" lang="en" data-session="study" data-name="Elissa C." data-query="topic" data-message="What’s tomorrow’s topic?" style="--tint: #c4ebff">EC</button>
               <button type="button" data-session="interview" data-name="Giaco L." data-query="group work" data-message="Saan daw pag group work?" style="--tint: #b3edda">GL</button>
-              <button type="button" data-session="fair" data-name="Casie R." data-query="room" data-message="Anong room sa Friday?" style="--tint: #ffe493">C</button>
+              <button type="button" data-session="fair" data-name="Casie R." data-query="room" data-message="Anong room sa Friday?" style="--tint: #ffe493">CR</button>
               <button type="button" data-session="fair" data-name="Gabby R." data-query="setup" data-message="What time ang setup?" style="--tint: #ffcfad">GR</button>
-              <button type="button" data-session="fair" data-name="Yasmeen M." data-query="sign-ups" data-message="Until when ang sign-ups?" style="--tint: #c4d3ff">Y</button>
+              <button type="button" data-session="fair" data-name="Yasmeen M." data-query="sign-ups" data-message="Until when ang sign-ups?" style="--tint: #c4d3ff">YM</button>
             </div>
-            <button type="button" id="playback">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.5"/></svg>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4 20 12 6 20Z" fill="currentColor"/></svg>
-            </button>
             <button type="button" id="replay" aria-label="Replay demo" title="Replay demo">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>
             </button>
@@ -205,8 +198,8 @@
     <section class="tour meeting" id="meeting-notes" aria-labelledby="meeting-title">
       <div class="wrap tour-grid">
         <div class="tour-copy">
-          <h2 id="meeting-title" lang="fil">Pahingi ng <span>minutes?</span></h2>
-          <p>Start with a few bullets. Tala fills in details from the recording and links them back to what people said.</p>
+          <h2 id="meeting-title" lang="fil">Pahingi ng <span>minutes.</span></h2>
+          <p>Jot down a few questions during the meeting. Click <strong>Enhance</strong> to fill in the answers from the transcript and add a checklist for the group.</p>
           <div class="switcher" role="group" aria-label="Compare meeting notes">
             <button type="button" aria-controls="recording-shot">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4ZM14 6l4 4"/></svg>
@@ -217,17 +210,25 @@
               Enhanced
             </button>
           </div>
-          <p data-for="recording-shot">Click <strong>New note</strong> or pick a Calendar event. Start recording from the floating dock and press <kbd>⌘T</kbd> to mark a moment as you type.</p>
-          <p data-for="enhanced-shot">Click <strong>Enhance</strong>, then check a source in <strong>Split</strong> view. Use <strong>Ask</strong> to draft a follow-up for the GC. Run Qwen offline or connect a cloud provider.</p>
+          <dl class="note-example" aria-label="Org fair planning">
+            <div>
+              <dt>Room + setup?</dt>
+              <dd>Room 304 · Friday at 2:30 PM</dd>
+            </div>
+            <div>
+              <dt>Volunteer deadline?</dt>
+              <dd>Sign-ups close Thursday at 6 PM.</dd>
+            </div>
+          </dl>
           <a class="meeting-guide" href="https://github.com/Ajtn05/Tala/blob/main/docs/meetings.md">Read the meeting notes guide <span aria-hidden="true">↗</span></a>
         </div>
         <div class="stage">
           <div class="sticker dock-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <a class="shot" id="recording-shot" href="screenshots/meeting-recording.png">
-            <img src="screenshots/meeting-recording.png" width="1720" height="1220" alt="Original org fair notes and a live waveform in the floating recording dock" loading="lazy">
+            <img src="screenshots/meeting-recording.png" width="1920" height="1440" alt="Two short questions about setup and the volunteer deadline while Tala records the org fair meeting" loading="lazy">
           </a>
           <a class="shot" id="enhanced-shot" href="screenshots/meeting-enhanced.png">
-            <img src="screenshots/meeting-enhanced.png" width="1960" height="1460" alt="Enhanced org fair notes with the room, volunteer deadline and timestamped transcript side by side" loading="lazy">
+            <img src="screenshots/meeting-enhanced.png" width="1920" height="1440" alt="Answers beside the transcript, with tasks to export volunteer responses and post the schedule in the group chat" loading="lazy">
           </a>
         </div>
       </div>

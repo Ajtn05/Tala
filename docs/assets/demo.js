@@ -96,17 +96,14 @@ function openSession(row) {
 // Each conversation searches one of the same sessions you can open by hand.
 const chat = demo.querySelector(".chat");
 const cast = [...demo.querySelectorAll(".cast button")];
-const playback = demo.querySelector("#playback");
 const transcript = demo.querySelector(".transcript");
 const hold = 3200;
 let scene = 0;
-let running = false;
 let inView = false;
 let pending = null;
 let timer;
 
 function setSpeaker(index) {
-  demo.classList.remove("opening");
   scene = index;
   const speaker = cast[index];
   const { name, message } = speaker.dataset;
@@ -117,7 +114,6 @@ function setSpeaker(index) {
   bubble.lang = speaker.lang || "fil";
   bubble.textContent = message;
   chat.querySelector(".heart").hidden = index !== 0;
-  chat.querySelector(".avatar img").hidden = index !== 0;
   cast.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
   if (!motionOff.matches) {
     chat.animate([
@@ -142,17 +138,13 @@ function fillQuery(length) {
   search();
 }
 
-// Keep just one pending step so pausing mid-word never loses the current query.
+// Keep the next step while the demo is offscreen.
 function syncPlayback() {
   clearTimeout(timer);
-  const playing = running && inView && !document.hidden;
+  const playing = pending !== null && inView && !document.hidden;
   demo.classList.toggle("playing", playing);
-  const label = running ? "Pause demo" : pending ? "Resume demo" : "Play demo";
-  playback.title = label;
-  playback.setAttribute("aria-label", label);
-  playback.dataset.running = String(running);
-  count.setAttribute("aria-live", running ? "off" : "polite");
-  if (playing && pending) timer = setTimeout(pending.action, pending.delay);
+  count.setAttribute("aria-live", pending ? "off" : "polite");
+  if (playing) timer = setTimeout(pending.action, pending.delay);
 }
 
 function schedule(action, delay) {
@@ -162,7 +154,6 @@ function schedule(action, delay) {
 
 function stopPlayback() {
   pending = null;
-  running = false;
   syncPlayback();
 }
 
@@ -190,7 +181,6 @@ function typeQuery(returningToJL = false) {
 }
 
 function play() {
-  running = true;
   if (motionOff.matches) {
     openConversation(0);
     fillQuery();
@@ -198,7 +188,6 @@ function play() {
     return;
   }
   setSpeaker(0);
-  demo.classList.add("opening");
   showHome();
   sessions.scrollTop = 0;
   schedule(() => {
@@ -208,15 +197,6 @@ function play() {
   }, 1050);
 }
 
-playback.onclick = () => {
-  if (!pending) {
-    play();
-    return;
-  }
-  running = !running;
-  syncPlayback();
-};
-
 cast.forEach((button, index) => {
   const label = button.dataset.name + " · " + button.dataset.message;
   button.title = label;
@@ -225,7 +205,6 @@ cast.forEach((button, index) => {
     stopPlayback();
     openConversation(index);
     fillQuery();
-    schedule(advance, hold);
   };
 });
 
