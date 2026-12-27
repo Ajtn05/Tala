@@ -156,6 +156,7 @@ describe("Tala 2.0 app integration", () => {
   afterEach(() => {
     cleanup();
     bridge.setMockHandler(null);
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -219,6 +220,8 @@ describe("Tala 2.0 app integration", () => {
 
   describe("Home Centered Feed & Granola Additions", () => {
     it("renders date-grouped sessions, filters by type, and searches with snippets", async () => {
+      // Keep the 45-minute and 26-hour fixtures on separate local days, even at midnight.
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 18, 12) });
       const user = userEvent.setup();
       await renderApp();
 
