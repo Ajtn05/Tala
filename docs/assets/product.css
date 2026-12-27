@@ -330,45 +330,31 @@ h3 { font-size: 1.12rem; line-height: 1.35; letter-spacing: -.025em; }
 mark { background: #ffe476; border-radius: 2px; color: inherit; }
 mark.active { background: #f59e0b; }
 .conversations {
-  display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
-  width: min(100%, 20rem);
-  margin: 1.6rem auto 0;
-  background: #ffffffd9;
-  border: 1px solid var(--line);
-  border-radius: 2rem;
-  box-shadow: 0 3px 8px #2819600a;
+  display: flex;
+  justify-content: center;
+  margin-top: .9rem;
 }
-.conversations button {
+.conversations input {
+  appearance: none;
   display: grid;
   place-items: center;
+  width: 1.5rem;
   height: 2.75rem;
-  border-radius: 50%;
-  color: var(--accent);
-}
-.conversations button:hover { background: var(--lilac); }
-.conversations svg { width: 1.15rem; height: 1.15rem; }
-.conversation-picker { position: relative; }
-.conversation-picker select {
-  width: 100%;
-  height: 100%;
-  padding: 0 1.5rem 0 .25rem;
-  appearance: none;
-  border: 0;
-  background: transparent;
-  text-align: center;
-  font-weight: 750;
-  font-size: clamp(.8rem, 3.9vw, .9rem);
+  margin: 0;
   cursor: pointer;
 }
-.conversation-picker select:hover { color: var(--accent); }
-.conversation-picker svg {
-  position: absolute;
-  top: 50%;
-  right: .3rem;
-  transform: translateY(-50%);
-  pointer-events: none;
+.conversations input::before {
+  content: "";
+  width: .45rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ink);
+  opacity: .35;
 }
+.conversations input:hover::before { opacity: .7; }
+.conversations input:checked::before { width: .625rem; background: var(--accent); opacity: 1; }
+.conversations input:focus-visible { outline: none; }
+.conversations input:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 3px; }
 .class-preview .monogram {
   color: var(--ink);
   background: linear-gradient(145deg, #ffffffaa, transparent), var(--tint, #ffb1ce);

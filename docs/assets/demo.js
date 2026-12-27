@@ -94,12 +94,7 @@ function openSession(row) {
 }
 // Each conversation searches one of the same sessions you can open by hand.
 const chat = demo.querySelector(".chat");
-const picker = demo.querySelector("#conversation");
-const conversations = [...picker.options];
-for (const option of conversations) {
-  const { query } = option.dataset;
-  option.label = option.text + " · " + query[0].toUpperCase() + query.slice(1);
-}
+const conversations = [...demo.querySelectorAll(".conversations input")];
 const transcript = demo.querySelector(".transcript");
 const hold = 3200;
 let scene = 0;
@@ -109,9 +104,9 @@ let timer;
 
 function setSpeaker(index) {
   scene = index;
-  picker.selectedIndex = index;
   const speaker = conversations[index];
-  const name = speaker.text;
+  speaker.checked = true;
+  const name = speaker.value;
   chat.querySelector(".monogram").textContent = name.split(" ").map(word => word[0]).join("");
   chat.style.setProperty("--tint", speaker.style.getPropertyValue("--tint"));
   chat.querySelector(".chat-label").textContent = name;
@@ -162,12 +157,8 @@ function stopPlayback() {
   syncPlayback();
 }
 
-function adjacentConversation(delta) {
-  return (scene + delta + conversations.length) % conversations.length;
-}
-
 function advance() {
-  const index = adjacentConversation(1);
+  const index = (scene + 1) % conversations.length;
   openConversation(index);
   if (motionOff.matches) {
     fillQuery();
@@ -206,19 +197,16 @@ function play() {
   }, 1050);
 }
 
-function chooseConversation(index) {
-  stopPlayback();
-  openConversation(index);
-  fillQuery();
-}
-
-// Keep the selection stable while the native menu is open.
-picker.onfocus = () => {
-  if (pending) chooseConversation(scene);
-};
-picker.onchange = () => chooseConversation(picker.selectedIndex);
-demo.querySelector("#previous-conversation").onclick = () => chooseConversation(adjacentConversation(-1));
-demo.querySelector("#next-conversation").onclick = () => chooseConversation(adjacentConversation(1));
+conversations.forEach((dot, index) => {
+  const { query } = dot.dataset;
+  dot.title = dot.value + " · " + query[0].toUpperCase() + query.slice(1);
+  dot.setAttribute("aria-label", dot.title);
+  dot.onclick = () => {
+    stopPlayback();
+    openConversation(index);
+    fillQuery();
+  };
+});
 
 back.onclick = () => {
   showHome();
@@ -226,7 +214,7 @@ back.onclick = () => {
 };
 rows.forEach(row => {
   row.onclick = () => {
-    setSpeaker(conversations.findIndex(option => option.dataset.session === row.dataset.session));
+    setSpeaker(conversations.findIndex(dot => dot.dataset.session === row.dataset.session));
     openSession(row);
     find.focus({ preventScroll: true });
   };
