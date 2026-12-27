@@ -15,5 +15,6 @@ void dashboardSave(const char *name, const char *text);
 void dashboardSaveWithToast(const char *name, const char *text, const char *toast);
 void dashboardTop(int enabled);
 void dashboardPlay(const char *path, double seconds);
+void dashboardSetGlobalHotkeys(int enabled);
 
 void dashboardActivate(void);

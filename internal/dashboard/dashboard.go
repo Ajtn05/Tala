@@ -5,14 +5,14 @@ package dashboard
 
 /*
 #cgo darwin CFLAGS: -x objective-c
-#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework AVKit -framework AVFoundation -framework CoreMedia
+#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework AVKit -framework AVFoundation -framework CoreMedia -framework EventKit -framework Carbon
 #include <stdlib.h>
 #include "dashboard.h"
+#include "calendar_darwin.h"
 */
 import "C"
 import (
 	"embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,7 +31,7 @@ import (
 	"tala/internal/session"
 )
 
-//go:embed assets/* assets/js/*
+//go:embed all:assets/dist
 var assets embed.FS
 var current *Host
 var currentMu sync.Mutex
@@ -67,30 +67,29 @@ type Host struct {
 
 func New(c *app.Controller) *Host { return &Host{Controller: c} }
 func str(s string) *C.char        { return C.CString(s) }
+func dashboardHTMLFromFS(readFile func(string) ([]byte, error)) string {
+	if dist, err := readFile("assets/dist/index.html"); err == nil && len(strings.TrimSpace(string(dist))) > 0 {
+		return string(dist)
+	}
+	return `<!doctype html><html lang="en"><body style="font-family:-apple-system,sans-serif;padding:32px"><h2>Tala UI bundle missing</h2><p>Run <code>make web-build</code> before building Tala.</p></body></html>`
+}
+
+func decodeCalendarJSON(raw string, fallback any) (any, error) {
+	if strings.TrimSpace(raw) == "" {
+		return fallback, nil
+	}
+	var out any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (h *Host) Init() {
 	currentMu.Lock()
 	current = h
 	currentMu.Unlock()
-	html, _ := assets.ReadFile("assets/index.html")
-	css, _ := assets.ReadFile("assets/style.css")
-	var scripts []string
-	for _, name := range []string{
-		"00-core.js", "10-home.js", "20-import-queue.js", "30-history.js",
-		"40-session.js", "50-notebook.js", "60-transcript.js", "70-settings.js", "99-main.js",
-	} {
-		script, _ := assets.ReadFile("assets/js/" + name)
-		scripts = append(scripts, string(script))
-	}
-	markdown, _ := assets.ReadFile("assets/markdown-it.umd.min.js")
-	logo, _ := assets.ReadFile("assets/logo.svg")
-	font, _ := assets.ReadFile("assets/plus-jakarta-sans.ttf")
-	fontItalic, _ := assets.ReadFile("assets/plus-jakarta-sans-italic.ttf")
-	page := strings.ReplaceAll(string(html), "/*STYLE*/", string(css))
-	page = strings.ReplaceAll(page, "/*FONT*/", base64.StdEncoding.EncodeToString(font))
-	page = strings.ReplaceAll(page, "/*FONT_ITALIC*/", base64.StdEncoding.EncodeToString(fontItalic))
-	page = strings.ReplaceAll(page, "/*LOGO*/", string(logo))
-	page = strings.ReplaceAll(page, "/*MARKDOWN*/", string(markdown))
-	page = strings.ReplaceAll(page, "/*SCRIPT*/", "\"use strict\";\ntry {\n"+strings.Join(scripts, "\n")+"\n} catch(e) {document.getElementById('error').hidden=false;document.querySelector('#error span').textContent=String(e.stack||e);}")
+	page := dashboardHTMLFromFS(assets.ReadFile)
 	p := str(page)
 	C.dashboardInit(p)
 	C.free(unsafe.Pointer(p))
@@ -270,7 +269,11 @@ func (h *Host) dispatch(r request) (any, error) {
 		}
 		return nil, c.StartMeetingWithOptions(id, mode)
 	case "createMeetingNote":
-		var d struct{ Title, Folder string }
+		var d struct {
+			Title     string   `json:"title"`
+			Folder    string   `json:"folder"`
+			Attendees []string `json:"attendees"`
+		}
 		if err := decode(r.Data, &d); err != nil {
 			return nil, err
 		}
@@ -278,11 +281,51 @@ func (h *Host) dispatch(r request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(d.Attendees) > 0 {
+			updated, err := c.Store.UpdateMetadata(v.ID, nil, nil, nil, &d.Attendees)
+			if err != nil {
+				return nil, err
+			}
+			v = updated
+			c.Emit("sessions", nil)
+		}
 		if r.ID < 0 {
 			h.Show()
 			h.Send(app.Event{Type: "openSession", Data: v.ID})
 		}
 		return v, nil
+	case "calendarStatus":
+		raw := C.calendarStatusJSON()
+		if raw == nil {
+			return map[string]any{"status": "notDetermined"}, nil
+		}
+		defer C.free(unsafe.Pointer(raw))
+		return decodeCalendarJSON(C.GoString(raw), map[string]any{"status": "notDetermined"})
+	case "calendarRequestAccess":
+		raw := C.calendarRequestAccessJSON()
+		if raw == nil {
+			return map[string]any{"status": "notDetermined", "events": []any{}}, nil
+		}
+		defer C.free(unsafe.Pointer(raw))
+		return decodeCalendarJSON(C.GoString(raw), map[string]any{"status": "notDetermined", "events": []any{}})
+	case "calendarUpcoming":
+		raw := C.calendarUpcomingJSON()
+		if raw == nil {
+			return []any{}, nil
+		}
+		defer C.free(unsafe.Pointer(raw))
+		return decodeCalendarJSON(C.GoString(raw), []any{})
+	case "setGlobalHotkeys":
+		var enabled bool
+		if err := decode(r.Data, &enabled); err != nil {
+			return nil, err
+		}
+		if enabled {
+			C.dashboardSetGlobalHotkeys(1)
+		} else {
+			C.dashboardSetGlobalHotkeys(0)
+		}
+		return nil, nil
 	case "startInSession":
 		var d struct {
 			ID      string `json:"id"`

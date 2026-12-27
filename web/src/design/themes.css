@@ -1,0 +1,649 @@
+@import "tailwindcss";
+
+@theme {
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-3xl: 14px;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("@assets/plus-jakarta-sans.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("@assets/plus-jakarta-sans-italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+/* ============================================================================
+   Tala 2.0 Theme Tokens
+   Crisp flat surfaces, solid 1px borders, clear contrast.
+   Default: Linen (warm paper + forest sage)
+   Preserved: Exact classic Slate, Graphite, Evergreen, Iris, Tangerine, Lagoon
+   ============================================================================ */
+
+:root,
+:root[data-scheme="linen"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #faf8f4;
+  --surface: #faf8f4;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f2efe8;
+  --surface-hover: #eae6dc;
+  --ink: #1e1d19;
+  --ink-secondary: #58554d;
+  --ink-muted: #7b776e;
+  --line: #e2dfd7;
+  --line-strong: #ccc8bd;
+  --accent: #2c674d;
+  --accent-ink: #ffffff;
+  --accent-soft: #e5f0ea;
+  --accent-ring: rgba(44, 103, 77, 0.28);
+  --primary: #2c674d;
+  --primary-ink: #ffffff;
+  --danger: #c22d44;
+  --danger-soft: #fae7ea;
+  --success: #1f6f54;
+  --warning: #a6600e;
+  --highlight: #ffe476;
+  --highlight-active: #f59e0b;
+  --highlight-active-ink: #241900;
+  --shadow-sm: none;
+  --shadow-md: 0 4px 18px rgba(30, 29, 25, 0.09);
+  --shadow-lg: 0 12px 32px rgba(30, 29, 25, 0.14);
+  --shadow-dock: 0 4px 16px rgba(30, 29, 25, 0.1);
+}
+
+:root[data-scheme="linen"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #191916;
+  --surface: #191916;
+  --surface-elevated: #21211d;
+  --surface-soft: #242420;
+  --surface-hover: #2d2d28;
+  --ink: #f2f0ea;
+  --ink-secondary: #b5b1a7;
+  --ink-muted: #848076;
+  --line: #34332d;
+  --line-strong: #47463e;
+  --accent: #82cca9;
+  --accent-ink: #11221a;
+  --accent-soft: #25382e;
+  --accent-ring: rgba(130, 204, 169, 0.32);
+  --primary: #2f7556;
+  --primary-ink: #ffffff;
+  --danger: #ff8c9b;
+  --danger-soft: #3f2228;
+  --success: #5cc49d;
+  --warning: #e8a751;
+  --highlight: #665214;
+  --highlight-active: #f59e0b;
+  --highlight-active-ink: #241900;
+  --shadow-sm: none;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Slate (Classic Tala signature palette) */
+:root[data-scheme="slate"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #faf9f6;
+  --surface: #faf9f6;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f3f1ec;
+  --surface-hover: #ebe9e2;
+  --ink: #1e2046;
+  --ink-secondary: #545572;
+  --ink-muted: #70728d;
+  --line: #dedde7;
+  --line-strong: #c8c7d6;
+  --accent: #244dd5;
+  --accent-ink: #ffffff;
+  --accent-soft: #e7ecfc;
+  --accent-ring: rgba(36, 77, 213, 0.28);
+  --primary: #244dd5;
+  --primary-ink: #ffffff;
+  --danger: #c22d44;
+  --danger-soft: #fae7ea;
+  --success: #1f6f54;
+  --shadow-md: 0 4px 18px rgba(30, 32, 70, 0.09);
+  --shadow-lg: 0 12px 32px rgba(30, 32, 70, 0.14);
+  --shadow-dock: 0 4px 16px rgba(30, 32, 70, 0.11);
+}
+
+:root[data-scheme="slate"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #1e202c;
+  --surface: #1e202c;
+  --surface-elevated: #252838;
+  --surface-soft: #272a3a;
+  --surface-hover: #30344a;
+  --ink: #f2f1f7;
+  --ink-secondary: #aeb0c4;
+  --ink-muted: #81849d;
+  --line: #393c52;
+  --line-strong: #4b4f6a;
+  --accent: #94abff;
+  --accent-ink: #111938;
+  --accent-soft: #2b3460;
+  --accent-ring: rgba(148, 171, 255, 0.34);
+  --primary: #3a62e0;
+  --primary-ink: #ffffff;
+  --danger: #ff8c9b;
+  --danger-soft: #3f222a;
+  --success: #5cc49d;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Graphite */
+:root[data-scheme="graphite"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #fcfcfd;
+  --surface: #fcfcfd;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f3f4f6;
+  --surface-hover: #e9ebef;
+  --ink: #252932;
+  --ink-secondary: #59616f;
+  --ink-muted: #7a8291;
+  --line: #d6dae1;
+  --line-strong: #bfc5cf;
+  --accent: #4d5b73;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2e6ee;
+  --accent-ring: rgba(77, 91, 115, 0.28);
+  --primary: #4c5b72;
+  --primary-ink: #ffffff;
+}
+
+:root[data-scheme="graphite"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #24262c;
+  --surface: #24262c;
+  --surface-elevated: #2b2e35;
+  --surface-soft: #2e3139;
+  --surface-hover: #373b45;
+  --ink: #f0f1f5;
+  --ink-secondary: #b4bac6;
+  --ink-muted: #848b99;
+  --line: #454952;
+  --line-strong: #585d68;
+  --accent: #c2cce1;
+  --accent-ink: #1a1d24;
+  --accent-soft: #3c4556;
+  --accent-ring: rgba(194, 204, 225, 0.32);
+  --primary: #5b6d8b;
+  --primary-ink: #ffffff;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Evergreen */
+:root[data-scheme="evergreen"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #fafdfa;
+  --surface: #fafdfa;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f0f6f1;
+  --surface-hover: #e4efe6;
+  --ink: #1e352b;
+  --ink-secondary: #52685d;
+  --ink-muted: #738a7e;
+  --line: #ceded3;
+  --line-strong: #b6cdb9;
+  --accent: #206447;
+  --accent-ink: #ffffff;
+  --accent-soft: #deeee2;
+  --accent-ring: rgba(32, 100, 71, 0.28);
+  --primary: #256b4f;
+  --primary-ink: #ffffff;
+}
+
+:root[data-scheme="evergreen"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #202d28;
+  --surface: #202d28;
+  --surface-elevated: #273630;
+  --surface-soft: #293b31;
+  --surface-hover: #32473c;
+  --ink: #edf5ef;
+  --ink-secondary: #adbfaf;
+  --ink-muted: #7f9483;
+  --line: #42594a;
+  --line-strong: #546f5d;
+  --accent: #a0d2ad;
+  --accent-ink: #14261c;
+  --accent-soft: #344e3e;
+  --accent-ring: rgba(160, 210, 173, 0.32);
+  --primary: #32734d;
+  --primary-ink: #ffffff;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Iris */
+:root[data-scheme="iris"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #fdfbff;
+  --surface: #fdfbff;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f6f1fc;
+  --surface-hover: #ece3f8;
+  --ink: #302842;
+  --ink-secondary: #6b5c7b;
+  --ink-muted: #8b7d9c;
+  --line: #ded3eb;
+  --line-strong: #cab9de;
+  --accent: #7546b1;
+  --accent-ink: #ffffff;
+  --accent-soft: #ebe0fa;
+  --accent-ring: rgba(117, 70, 177, 0.28);
+  --primary: #7546b1;
+  --primary-ink: #ffffff;
+}
+
+:root[data-scheme="iris"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #2a2535;
+  --surface: #2a2535;
+  --surface-elevated: #312b3f;
+  --surface-soft: #342d43;
+  --surface-hover: #3f3751;
+  --ink: #f4eefc;
+  --ink-secondary: #c0b0d1;
+  --ink-muted: #8f7fa3;
+  --line: #514260;
+  --line-strong: #655377;
+  --accent: #c7a6f5;
+  --accent-ink: #221633;
+  --accent-soft: #49335f;
+  --accent-ring: rgba(199, 166, 245, 0.34);
+  --primary: #7952b2;
+  --primary-ink: #ffffff;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Tangerine */
+:root[data-scheme="tangerine"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #fffdfa;
+  --surface: #fffdfa;
+  --surface-elevated: #ffffff;
+  --surface-soft: #fcf3e9;
+  --surface-hover: #f5e6d7;
+  --ink: #3f2d24;
+  --ink-secondary: #7e6252;
+  --ink-muted: #9e8170;
+  --line: #ead7c5;
+  --line-strong: #d9bfaa;
+  --accent: #a04720;
+  --accent-ink: #ffffff;
+  --accent-soft: #fae5d3;
+  --accent-ring: rgba(160, 71, 32, 0.28);
+  --primary: #a84b23;
+  --primary-ink: #ffffff;
+}
+
+:root[data-scheme="tangerine"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #302721;
+  --surface: #302721;
+  --surface-elevated: #382e27;
+  --surface-soft: #3c3027;
+  --surface-hover: #483a2f;
+  --ink: #f8f0e7;
+  --ink-secondary: #cbb4a0;
+  --ink-muted: #998370;
+  --line: #5c4738;
+  --line-strong: #725948;
+  --accent: #f4b780;
+  --accent-ink: #2c1a0e;
+  --accent-soft: #583c29;
+  --accent-ring: rgba(244, 183, 128, 0.34);
+  --primary: #a95327;
+  --primary-ink: #ffffff;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* Lagoon */
+:root[data-scheme="lagoon"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #f9fdff;
+  --surface: #f9fdff;
+  --surface-elevated: #ffffff;
+  --surface-soft: #eef7f9;
+  --surface-hover: #e1eff3;
+  --ink: #233940;
+  --ink-secondary: #536e77;
+  --ink-muted: #749099;
+  --line: #cbdfe5;
+  --line-strong: #b1ccd5;
+  --accent: #066d83;
+  --accent-ink: #ffffff;
+  --accent-soft: #d9edf3;
+  --accent-ring: rgba(6, 109, 131, 0.28);
+  --primary: #08758a;
+  --primary-ink: #ffffff;
+}
+
+:root[data-scheme="lagoon"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #202e34;
+  --surface: #202e34;
+  --surface-elevated: #26373e;
+  --surface-soft: #283c44;
+  --surface-hover: #314952;
+  --ink: #eaf5f7;
+  --ink-secondary: #a5bfc8;
+  --ink-muted: #79949e;
+  --line: #3d5963;
+  --line-strong: #4e6f7b;
+  --accent: #8ed4e0;
+  --accent-ink: #102429;
+  --accent-soft: #294e5a;
+  --accent-ring: rgba(142, 212, 224, 0.34);
+  --primary: #18748b;
+  --primary-ink: #ffffff;
+  --highlight: #665214;
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+/* ============================================================================
+   Base Document Styles
+   ============================================================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+  background: var(--bg);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.selectable,
+input,
+textarea,
+[contenteditable="true"],
+.ProseMirror {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+/* Crisp opaque panel surface (replaces heavy glass blur) */
+.tala-panel,
+.glass-panel {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+}
+
+/* TipTap / ProseMirror Paper Typography */
+.tala-prose {
+  outline: none;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.tala-prose p {
+  margin: 0 0 0.55em;
+}
+
+.tala-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.tala-prose h1,
+.tala-prose h2,
+.tala-prose h3 {
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 1.15em 0 0.4em;
+  line-height: 1.3;
+}
+
+.tala-prose h1:first-child,
+.tala-prose h2:first-child,
+.tala-prose h3:first-child {
+  margin-top: 0.2em;
+}
+
+.tala-prose h1 {
+  font-size: 1.24em;
+}
+
+.tala-prose h2 {
+  font-size: 1.12em;
+}
+
+.tala-prose h3 {
+  font-size: 1.02em;
+}
+
+.tala-prose ul,
+.tala-prose ol {
+  margin: 0.25em 0 0.65em;
+  padding-left: 1.35em;
+}
+
+.tala-prose ul {
+  list-style-type: disc;
+}
+
+.tala-prose ul ul {
+  list-style-type: circle;
+  margin-top: 0.2em;
+  margin-bottom: 0.2em;
+}
+
+.tala-prose ol {
+  list-style-type: decimal;
+}
+
+.tala-prose li {
+  margin: 0.22em 0;
+}
+
+.tala-prose li p {
+  margin: 0;
+}
+
+.tala-prose ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.tala-prose ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0.3em 0;
+}
+
+.tala-prose ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.tala-prose ul[data-type="taskList"] li > label input[type="checkbox"] {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.tala-prose ul[data-type="taskList"] li > label input[type="checkbox"]:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.tala-prose ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 4.5px;
+  border-left: 1.8px solid var(--primary-ink);
+  border-bottom: 1.8px solid var(--primary-ink);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}
+
+.tala-prose ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+}
+
+.tala-prose ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.tala-prose blockquote {
+  border-left: 2px solid var(--line-strong);
+  margin: 0.7em 0;
+  padding-left: 0.9em;
+  color: var(--ink-secondary);
+}
+
+.tala-prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--surface-soft);
+  padding: 0.12em 0.36em;
+  border-radius: 5px;
+}
+
+.tala-prose pre {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0.7em 0;
+}
+
+.tala-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.tala-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-ring);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.tala-prose hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.2em 0;
+}
+
+.tala-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--ink-muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Citation highlight in transcript: crisp fading tint, no outline ring */
+@keyframes segment-pulse {
+  0% {
+    background-color: var(--accent-soft);
+  }
+  65% {
+    background-color: var(--accent-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.segment-cited-pulse {
+  animation: segment-pulse 1.3s ease-out forwards;
+  border-radius: 6px;
+}
+
+/* File drag overlay */
+.file-drag-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: -8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

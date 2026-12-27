@@ -1,4 +1,5 @@
 GO := $(if $(wildcard .tools/go/bin/go),.tools/go/bin/go,go)
+PNPM := $(if $(shell command -v pnpm 2>/dev/null),pnpm,npm)
 NATIVE := $(CURDIR)/third_party
 WHISPER := $(NATIVE)/whisper.cpp
 WBUILD := $(NATIVE)/build-whisper
@@ -15,8 +16,17 @@ export MACOSX_DEPLOYMENT_TARGET := 14.2
 export CGO_LDFLAGS += -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -framework CoreAudio -framework AudioToolbox -framework AudioUnit -framework CoreServices
 endif
 
-.PHONY: build setup test test-ui test-summary bundle package
-build:
+.PHONY: build setup test test-ui test-summary bundle package web-install web-build web-dev
+web-install:
+	cd web && $(PNPM) install
+
+web-build:
+	cd web && $(PNPM) run build
+
+web-dev:
+	cd web && $(PNPM) run dev
+
+build: web-build
 	$(GO) build -o tala ./cmd/tala
 
 setup:
@@ -26,7 +36,7 @@ test:
 	$(GO) test ./...
 
 test-ui:
-	node --test internal/dashboard/tests/*.test.cjs
+	cd web && $(PNPM) run test
 
 test-summary:
 	$(GO) test ./internal/app -run '^TestMeetingLocalSummaryIntegration$$' -count=1 -v

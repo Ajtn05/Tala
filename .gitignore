@@ -3,4 +3,6 @@
 /.gocache/
 /dist/
 /tala
+/web/node_modules/
+/internal/dashboard/assets/dist/index.html
 .DS_Store

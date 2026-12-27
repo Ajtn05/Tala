@@ -62,6 +62,8 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
   <string>Tala uses the microphone to transcribe your recording on this Mac.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Tala uses system audio to transcribe your recording on this Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Tala can show today’s upcoming meetings so you can start a note with the title and attendees pre-filled.</string>
 </dict>
 </plist>
 PLIST

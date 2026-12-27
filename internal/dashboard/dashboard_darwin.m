@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <Carbon/Carbon.h>
 #import "dashboard.h"
 #import <objc/runtime.h>
 extern void goDashboardMessage(char *raw);
@@ -28,7 +29,7 @@ extern void goDashboardReady(void);
 @end
 static TalaDashboard *host;
 static NSArray<NSString *> *dashboardPreferenceKeys(void) {
- return @[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts",@"walkthrough"];
+ return @[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts",@"walkthrough",@"calendarEnabled",@"globalHotkeyEnabled",@"compactPinMode"];
 }
 static void injectDashboardPreferences(WKUserContentController *controller) {
  NSMutableDictionary *preferences=[NSMutableDictionary dictionary];
@@ -66,17 +67,79 @@ static void sendEvent(NSString *type,id data) {
  if(paths.count){sendEvent(@"files",paths);return YES;}return NO;
 }
 @end
+static EventHandlerRef talaHotKeyHandler = NULL;
+static EventHotKeyRef talaHotKeyNew = NULL;
+static EventHotKeyRef talaHotKeyRecord = NULL;
+static BOOL talaHotKeysEnabled = NO;
+static const OSType talaHotKeySignature = 'TALA';
+static const UInt32 talaHotKeyIDNewMeeting = 1;
+static const UInt32 talaHotKeyIDToggleRecord = 2;
+static OSStatus handleHotKeyEvent(EventHandlerCallRef nextHandler,EventRef event,void *userData) {
+ (void)nextHandler;(void)userData;
+ EventHotKeyID hotKeyID;
+ if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof(hotKeyID),NULL,&hotKeyID)!=noErr)return noErr;
+ if(hotKeyID.signature!=talaHotKeySignature)return noErr;
+ if(hotKeyID.id==talaHotKeyIDNewMeeting){
+  sendEvent(@"hotkey",@"newMeeting");
+  dashboardShow();
+ }else if(hotKeyID.id==talaHotKeyIDToggleRecord){
+  sendEvent(@"hotkey",@"toggleRecord");
+ }
+ return noErr;
+}
+void dashboardSetGlobalHotkeys(int enabled) {
+ dispatch_async(dispatch_get_main_queue(),^{
+  if(enabled){
+   if(talaHotKeysEnabled)return;
+   if(!talaHotKeyHandler){
+    EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
+    OSStatus installErr=InstallApplicationEventHandler(&handleHotKeyEvent,1,&spec,NULL,&talaHotKeyHandler);
+    if(installErr!=noErr){
+     diagnostic([NSString stringWithFormat:@"Failed to install global hotkey handler (%d)",(int)installErr]);
+     return;
+    }
+   }
+   EventHotKeyID newID={talaHotKeySignature,talaHotKeyIDNewMeeting};
+   OSStatus err1=RegisterEventHotKey(kVK_ANSI_N,optionKey|cmdKey,newID,GetApplicationEventTarget(),0,&talaHotKeyNew);
+   if(err1!=noErr){
+    talaHotKeyNew=NULL;
+    diagnostic([NSString stringWithFormat:@"Failed to register Option+Command+N hotkey (%d)",(int)err1]);
+   }
+   EventHotKeyID recID={talaHotKeySignature,talaHotKeyIDToggleRecord};
+   OSStatus err2=RegisterEventHotKey(kVK_ANSI_R,optionKey|cmdKey,recID,GetApplicationEventTarget(),0,&talaHotKeyRecord);
+   if(err2!=noErr){
+    talaHotKeyRecord=NULL;
+    diagnostic([NSString stringWithFormat:@"Failed to register Option+Command+R hotkey (%d)",(int)err2]);
+   }
+   talaHotKeysEnabled=(talaHotKeyNew!=NULL||talaHotKeyRecord!=NULL);
+  }else{
+   if(talaHotKeyNew){UnregisterEventHotKey(talaHotKeyNew);talaHotKeyNew=NULL;}
+   if(talaHotKeyRecord){UnregisterEventHotKey(talaHotKeyRecord);talaHotKeyRecord=NULL;}
+   talaHotKeysEnabled=NO;
+  }
+ });
+}
 @implementation TalaDashboard
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
  if(!message.frameInfo.isMainFrame)return;
  if(![message.body isKindOfClass:[NSDictionary class]])return;
- if([message.body[@"action"] isEqual:@"droppedFiles"]){
+ NSString *action=message.body[@"action"];
+ if([action isEqual:@"windowDrag"]){
+  NSEvent *event=NSApp.currentEvent;
+  if(event&&self.window)[self.window performWindowDragWithEvent:event];
+  return;
+ }
+ if([action isEqual:@"windowZoom"]){
+  if(self.window)[self.window zoom:nil];
+  return;
+ }
+ if([action isEqual:@"droppedFiles"]){
   NSArray *paths=filePaths([NSPasteboard pasteboardWithName:NSPasteboardNameDrag]);
   if(paths.count){sendEvent(@"files",paths);}else{sendEvent(@"error",@"Drop audio or video files from Finder. Folders and promised downloads are not supported.");}
   sendEvent(@"reply",@{@"id":message.body[@"id"]?:@(-1),@"result":NSNull.null});
   return;
  }
- if([message.body[@"action"] isEqual:@"preference"]){NSDictionary *data=message.body[@"data"];if([dashboardPreferenceKeys() containsObject:data[@"key"]]&&[data[@"value"] isKindOfClass:NSString.class]){[NSUserDefaults.standardUserDefaults setObject:data[@"value"] forKey:[@"Tala." stringByAppendingString:data[@"key"]]];}return;}
+ if([action isEqual:@"preference"]){NSDictionary *data=message.body[@"data"];if([dashboardPreferenceKeys() containsObject:data[@"key"]]&&[data[@"value"] isKindOfClass:NSString.class]){[NSUserDefaults.standardUserDefaults setObject:data[@"value"] forKey:[@"Tala." stringByAppendingString:data[@"key"]]];}return;}
  NSData *data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:nil];
  if(data.length>4*1024*1024)return;
  NSString *s=[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding];goDashboardMessage((char*)s.UTF8String);
@@ -161,16 +224,26 @@ void dashboardInit(const char *html) {
  injectDashboardPreferences(configuration.userContentController);
  NSRect dashboardFrame=NSMakeRect(0,0,980,680);
  host.web=[[TalaWebView alloc]initWithFrame:dashboardFrame configuration:configuration];host.web.UIDelegate=host;host.web.navigationDelegate=host;
+ [host.web setValue:@NO forKey:@"drawsBackground"];
+ host.web.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
  [host.web registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+ NSVisualEffectView *effectView=[[[NSVisualEffectView alloc]initWithFrame:dashboardFrame] autorelease];
+ effectView.material=NSVisualEffectMaterialUnderWindowBackground;
+ effectView.blendingMode=NSVisualEffectBlendingModeBehindWindow;
+ effectView.state=NSVisualEffectStateFollowsWindowActiveState;
+ effectView.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+ [effectView addSubview:host.web];
  host.window=[[NSWindow alloc]initWithContentRect:dashboardFrame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
- host.window.title=@"Tala";host.window.minSize=NSMakeSize(680,480);host.window.delegate=host;host.window.releasedWhenClosed=NO;
+ host.window.title=@"Tala";host.window.minSize=NSMakeSize(380,480);host.window.delegate=host;host.window.releasedWhenClosed=NO;
  host.window.titlebarAppearsTransparent=YES;host.window.titleVisibility=NSWindowTitleHidden;host.window.toolbarStyle=NSWindowToolbarStyleUnifiedCompact;
  [host.window center];
  [host.window setFrameAutosaveName:@"TalaDashboard"];
- diagnostic([NSString stringWithFormat:@"Loading %lu bytes of bundled UI",(unsigned long)page.length]);host.window.contentView=host.web;[host.web loadHTMLString:page baseURL:nil];
- CGFloat dragY=host.web.isFlipped?0:host.web.bounds.size.height-40;
- TalaDragView *drag=[[TalaDragView alloc]initWithFrame:NSMakeRect(0,dragY,host.web.bounds.size.width-320,40)];
+ diagnostic([NSString stringWithFormat:@"Loading %lu bytes of bundled UI",(unsigned long)page.length]);host.window.contentView=effectView;[host.web loadHTMLString:page baseURL:nil];
+ CGFloat dragY=host.web.isFlipped?0:host.web.bounds.size.height-12;
+ CGFloat dragW=MAX(0,host.web.bounds.size.width-78-180);
+ TalaDragView *drag=[[TalaDragView alloc]initWithFrame:NSMakeRect(78,dragY,dragW,12)];
  drag.autoresizingMask=NSViewWidthSizable|(host.web.isFlipped?NSViewMaxYMargin:NSViewMinYMargin);[host.web addSubview:drag];
+ if([[NSUserDefaults.standardUserDefaults stringForKey:@"Tala.globalHotkeyEnabled"] isEqualToString:@"true"]){dashboardSetGlobalHotkeys(1);}
  // Supply standard responder-chain editing shortcuts.
  NSMenu *main=[NSMenu new];NSApp.mainMenu=main;
  NSMenuItem *applicationMenu=[NSMenuItem new];applicationMenu.submenu=[[NSMenu alloc]initWithTitle:@"Tala"];
