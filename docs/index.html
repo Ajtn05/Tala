@@ -9,6 +9,7 @@
   <link rel="icon" href="assets/tala-icon.png" type="image/png">
   <link rel="stylesheet" href="assets/product.css">
   <script src="assets/demo.js" defer></script>
+  <script src="assets/tour.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -19,7 +20,7 @@
       <nav aria-label="Main">
         <a href="#features">Features</a>
         <a href="#meeting-notes">Meeting notes</a>
-        <a href="#installation">Setup</a>
+        <a href="#installation">Get Tala</a>
       </nav>
       <a class="github" href="https://github.com/Ajtn05/Tala">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56V20.5c-3.22.7-3.9-1.39-3.9-1.39-.52-1.34-1.28-1.69-1.28-1.69-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.71 0-1.26.45-2.3 1.19-3.11-.12-.29-.52-1.48.11-3.08 0 0 .97-.31 3.17 1.18a11.04 11.04 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.6.23 2.79.11 3.08a4.47 4.47 0 0 1 1.19 3.11c0 4.44-2.71 5.42-5.29 5.7.42.36.79 1.06.79 2.15v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .8Z"/></svg>
@@ -48,7 +49,10 @@
         <figure class="class-preview" id="demo" aria-label="Interactive sample transcript">
           <div class="wave" aria-hidden="true"></div>
           <div class="chat">
-            <img src="assets/crush.svg" width="48" height="48" alt="">
+            <span class="avatar">
+              <span class="monogram">JL</span>
+              <img src="assets/crush.svg" width="48" height="48" alt="">
+            </span>
             <div>
               <p class="chat-label">Crush</p>
               <p lang="fil">Hi, kailan daw deadline?</p>
@@ -120,194 +124,179 @@
               <p><time>00:00</time><span>Did we get the room for the org fair on Friday?</span></p>
               <p><time>00:05</time><span>Yes, Room 304 is ours from 3 to 5 PM.</span></p>
               <p><time>00:11</time><span lang="fil">Kailan ang deadline for volunteer sign-ups?</span></p>
-              <p><time>00:16</time><span>Thursday at 6 PM. Maya will export the responses that night.</span></p>
+              <p><time>00:16</time><span>Thursday at 6 PM. I’ll export the responses that night.</span></p>
             </template>
           </div>
-          <figcaption><span id="demo-hint">Search the sample transcript</span> <button type="button" id="replay" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Replay demo</button></figcaption>
+          <figcaption><button type="button" id="replay" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Replay demo</button></figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="wrap meeting-feature" id="meeting-notes" aria-labelledby="meeting-title">
-      <div class="meeting-copy">
-        <h2 id="meeting-title">From meeting notes to minutes.</h2>
-        <p>Open <strong>New note</strong> on your Mac or pick a meeting from <strong>Coming up</strong> to bring in the title and attendees from Calendar.</p>
-        <p>Click <strong>Record</strong> and jot down the main points. When you’re done, choose <strong>Enhance</strong> to fill in details from the transcript. Click a timestamp to check the source in <strong>Split</strong> view.</p>
-        <p>Need a follow-up for the group chat? Click <strong>Ask</strong> in the floating dock. Use Qwen offline or connect a cloud provider in <strong>Settings → AI Notes</strong>.</p>
-        <a class="meeting-guide" href="https://github.com/Ajtn05/Tala/blob/main/docs/meetings.md">Read the meeting notes guide</a>
-      </div>
-      <figure class="product-shot">
-        <a href="screenshots/meeting-enhanced.png">
-          <img src="screenshots/meeting-enhanced.png" width="1960" height="1460" alt="Org fair planning in Split view with enhanced notes on the left and the Taglish transcript on the right" loading="lazy">
-        </a>
-        <figcaption>Check the room booking and volunteer deadline against the recording’s transcript.</figcaption>
-      </figure>
-    </section>
-
-    <section class="campus-section" id="use-cases" aria-labelledby="uses-title">
-      <div class="wrap section">
-        <h2 id="uses-title">Straight from the class GC.</h2>
-        <p class="lede">Four campus moments where having a transcript comes in handy.</p>
-        <div class="campus-grid">
-          <article class="campus-card lecture-card">
-            <div class="card-context">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>
-              In class
+    <section class="tour campus" id="features" aria-labelledby="features-title">
+      <div class="wrap tour-grid" id="use-cases">
+        <div class="tour-copy">
+          <h2 id="features-title">Straight from <br>the <span>class GC.</span></h2>
+          <div class="questions" role="group" aria-label="Explore Tala for class">
+            <div>
+              <h3><button type="button" aria-controls="home-shot" lang="fil">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
+                May nag-record ba?
+              </button></h3>
+              <p data-for="home-shot">On your Mac, record the mic, system audio, or both. Find the lecture by date on Home, or press <kbd>⌘K</kbd> to jump to a session.</p>
             </div>
-            <h3 lang="fil">“Ansabi ni sir?”</h3>
-            <p>Record the lecture and search the transcript for the deadline, formula, or term you missed.</p>
-          </article>
-
-          <article class="campus-card reporting-card">
-            <div class="card-context">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-              After reporting
+            <div>
+              <h3><button type="button" aria-controls="import-shot" lang="fil">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m10 13 4-4m-6 1-3 3a4.24 4.24 0 0 0 6 6l3-3m2-2 3-3a4.24 4.24 0 0 0-6-6l-3 3"/></svg>
+                Pwede bang ’yung part lang natin?
+              </button></h3>
+              <p data-for="import-shot">Drop in a file or paste a supported link. Trim the lecture before you queue it. Tala keeps the original timestamps.</p>
             </div>
-            <h3>“Wait, I didn’t take that down.”</h3>
-            <p>Use timestamps to find your prof’s feedback. Copy the part your group needs for the next draft.</p>
-          </article>
-
-          <article class="campus-card org-card">
-            <div class="card-context">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5H5v16h14V5h-3"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="m8 12 1 1 2-2m2 1h3m-8 5 1 1 2-2m2 1h3"/></svg>
-              Org meeting
+            <div>
+              <h3><button type="button" aria-controls="transcript-shot" lang="fil">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                Ano raw ang ipapasa?
+              </button></h3>
+              <p data-for="transcript-shot">Press <kbd>⌘F</kbd> to find “deadline” in context. Double-click to fix a word, then copy the text or export subtitles.</p>
             </div>
-            <h3>“Send me the minutes of the meeting.”</h3>
-            <p>Jot down what matters during the call. Afterward, fill in the decisions and action items from the transcript.</p>
-          </article>
-
-          <article class="campus-card replay-card">
-            <div class="card-context">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>
-              Lecture replay
-            </div>
-            <h3>“The recorded lecture is kinda long. Do you have notes?”</h3>
-            <p>Import the recording or a supported link. Transcribe all or part of the lecture and skim the text for your notes.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="wrap section features" id="features" aria-labelledby="features-title">
-      <div class="feature-overview">
-        <div>
-          <h2 id="features-title">Find the part you missed.</h2>
-          <div class="feature-list">
-            <article>
-              <h3>Record, pause, or import</h3>
-              <p>Record your mic, system audio, or both on Mac. Follow the live waveform in the dock, pause for a break, or queue up files and links from Home.</p>
-            </article>
-            <article>
-              <h3>Jump to a session</h3>
-              <p>Press <code>⌘K</code> to open the command palette. Search your notes and transcripts from Home, or use <code>⌘F</code> inside a transcript and press Enter to jump to the next match.</p>
-            </article>
-            <article>
-              <h3>Transcribe Taglish offline</h3>
-              <p>Download Whisper once, then record or transcribe local files offline. Taglish mode keeps English and Tagalog speech, even when you switch mid-sentence.</p>
-            </article>
           </div>
         </div>
-        <figure class="product-shot">
-          <a href="screenshots/home.png">
-            <img src="screenshots/home.png" width="1720" height="1220" alt="Home with New note, Record, media imports, two upcoming Calendar events and sessions grouped by date" loading="lazy">
+        <div class="stage">
+          <img class="sticker" src="assets/star.svg" alt="" width="96" height="96" loading="lazy">
+          <a class="shot" id="home-shot" href="screenshots/home.png">
+            <img src="screenshots/home.png" width="1720" height="1220" alt="Home with recording controls, upcoming study sessions and a timeline of lectures" loading="lazy">
           </a>
-          <figcaption>Start from today’s calendar or pick up a previous session on Home.</figcaption>
-        </figure>
-      </div>
-      <div class="gallery">
-        <figure class="product-shot">
-          <a href="screenshots/transcript.png">
-            <img src="screenshots/transcript.png" width="1960" height="1460" alt="The Research Methods transcript with both mentions of deadline highlighted" loading="lazy">
+          <a class="shot" id="import-shot" href="screenshots/import.png">
+            <img src="screenshots/import.png" width="1920" height="1560" alt="A lecture trimmed to the section from 03:20 to 12:45 before transcription" loading="lazy">
           </a>
-          <figcaption>Search inline with context preserved and edit segments before exporting.</figcaption>
-        </figure>
-        <figure class="product-shot">
-          <a href="screenshots/import.png">
-            <img src="screenshots/import.png" width="1760" height="1600" alt="Tala’s inline Import panel with an editable transcript name and time range above Sessions" loading="lazy">
+          <a class="shot" id="transcript-shot" href="screenshots/transcript.png">
+            <img src="screenshots/transcript.png" width="1960" height="1600" alt="The Research Methods transcript with two mentions of deadline highlighted" loading="lazy">
           </a>
-          <figcaption>Name an import and transcribe just the section you need.</figcaption>
-        </figure>
+        </div>
       </div>
     </section>
 
-    <section class="wrap section workflow" id="how-it-works" aria-labelledby="flow-title">
-      <h2 id="flow-title">Record, review, export.</h2>
-      <ol class="steps">
-        <li>
-          <h3>Start or import audio</h3>
-          <p>Choose <strong>Record</strong> or <strong>Files</strong> on Home. For a link, paste the URL, click <strong>Fetch</strong>, then <strong>Add to queue</strong>.</p>
-        </li>
-        <li>
-          <h3>Check the wording</h3>
-          <p>Double-click a passage in <strong>Transcript</strong> to correct it. Choose <strong>Split</strong> to check it against your notes.</p>
-        </li>
-        <li>
-          <h3>Share formatted notes or subtitles</h3>
-          <p>Open <strong>Copy or export</strong> in the dock to copy notes or save a transcript as TXT, Markdown, SRT, or VTT.</p>
-        </li>
-      </ol>
+    <section class="tour meeting" id="meeting-notes" aria-labelledby="meeting-title">
+      <div class="wrap tour-grid">
+        <div class="tour-copy">
+          <h2 id="meeting-title" lang="fil">Pahingi ng <span>minutes?</span></h2>
+          <p>Start with a few bullets. Tala fills in details from the recording and links them back to what people said.</p>
+          <div class="switcher" role="group" aria-label="Compare meeting notes">
+            <button type="button" aria-controls="recording-shot">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4ZM14 6l4 4"/></svg>
+              My notes
+            </button>
+            <button type="button" aria-controls="enhanced-shot" aria-pressed="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9Zm9-3v6m-3-3h6"/></svg>
+              Enhanced
+            </button>
+          </div>
+          <p data-for="recording-shot">Click <strong>New note</strong> or pick a Calendar event. Start recording from the floating dock and press <kbd>⌘T</kbd> to mark a moment as you type.</p>
+          <p data-for="enhanced-shot">Click <strong>Enhance</strong>, then check a source in <strong>Split</strong> view. Use <strong>Ask</strong> to draft a follow-up for the GC. Run Qwen offline or connect a cloud provider.</p>
+          <a class="meeting-guide" href="https://github.com/Ajtn05/Tala/blob/main/docs/meetings.md">Read the meeting notes guide <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="stage">
+          <div class="sticker dock-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <a class="shot" id="recording-shot" href="screenshots/meeting-recording.png">
+            <img src="screenshots/meeting-recording.png" width="1720" height="1220" alt="Original org fair notes and a live waveform in the floating recording dock" loading="lazy">
+          </a>
+          <a class="shot" id="enhanced-shot" href="screenshots/meeting-enhanced.png">
+            <img src="screenshots/meeting-enhanced.png" width="1960" height="1460" alt="Enhanced org fair notes with the room, volunteer deadline and timestamped transcript side by side" loading="lazy">
+          </a>
+        </div>
+      </div>
     </section>
 
-    <section class="wrap installation" id="installation" aria-labelledby="install-title">
+    <dialog id="viewer" aria-label="Tala screenshot">
+      <div class="viewer-controls">
+        <button type="button" id="zoom" aria-pressed="false">Zoom in</button>
+        <button type="button" id="close-viewer" autofocus>Close <span aria-hidden="true">×</span></button>
+      </div>
+      <div class="viewer-image" tabindex="0" role="region" aria-label="Screenshot detail"></div>
+    </dialog>
+
+    <section id="installation" aria-labelledby="install-title">
       <div class="download-panel">
-        <div class="download-copy">
-          <h2 id="install-title">Get Tala</h2>
-          <p>Get the full notebook and transcription app for Apple silicon Macs, or transcribe recordings from the command line on Linux x86-64.</p>
-          <p><a href="https://github.com/Ajtn05/Tala/releases/tag/v2.0.0">What’s new in Tala 2.0</a></p>
-        </div>
-        <div class="download-actions">
-          <a class="button primary" href="https://github.com/Ajtn05/Tala/releases/latest/download/Tala.dmg">Download for macOS</a>
-          <a class="button primary" href="https://github.com/Ajtn05/Tala/releases/latest/download/tala-linux-x86_64.tar.gz">Download for Linux</a>
+        <div class="wrap download-inner">
+          <div class="download-copy">
+            <h2 id="install-title">Get Tala <span>2.0</span></h2>
+            <p>Free and open source. Download Whisper once and transcribe lectures offline, even when the campus Wi-Fi gives up.</p>
+            <div class="actions">
+              <a class="button" href="https://github.com/Ajtn05/Tala/releases/latest/download/Tala.dmg">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+                macOS app
+              </a>
+              <a class="button" href="https://github.com/Ajtn05/Tala/releases/latest/download/tala-linux-x86_64.tar.gz">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
+                Linux CLI
+              </a>
+            </div>
+            <p class="requirements">Apple silicon · macOS 14.2+ <span>/</span> Linux x86-64</p>
+            <a class="release-link" href="https://github.com/Ajtn05/Tala/releases/tag/v2.0.0">What’s new in 2.0 <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="reply" aria-label="Sample chat" lang="fil">
+            <div class="wave" aria-hidden="true"></div>
+            <div class="outgoing">
+              <span class="chat-label">You</span>
+              <p>Friday, 5 PM! One PDF per group daw.</p>
+              <img class="heart" src="assets/heart.svg" width="54" height="54" alt="">
+            </div>
+            <div class="chat">
+              <span class="monogram">JL</span>
+              <div>
+                <p class="chat-label">Crush</p>
+                <p>Thank youuu! Study tayo? 👀</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="setup-grid install-guide">
-        <article>
-          <h3>Set up the Mac app</h3>
-          <ol class="setup-steps">
-            <li><strong>Install Tala.</strong> On macOS 14.2 or later, open the disk image, drag Tala into Applications, and open it from there. You can follow or skip the first-launch walkthrough.</li>
-            <li><strong>Approve Tala if macOS blocks it.</strong> After trying to open Tala, go to <strong>System Settings → Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, and choose <strong>Open Anyway</strong>. Confirm when prompted. <a href="https://support.apple.com/en-ph/102445">See Apple’s instructions</a>.</li>
-            <li><strong>Set up transcription.</strong> In <strong>Settings → Models</strong>, download <strong>Whisper Large v3 Turbo Q5</strong> (about 574 MB) or choose an existing supported model.</li>
-            <li><strong>Start a recording.</strong> On <strong>Home</strong>, choose an audio source and microphone, then click <strong>Record</strong>. Allow audio and Documents access when macOS asks.</li>
-          </ol>
-        </article>
-        <article>
-          <h3>Import files or links</h3>
-          <p>FFmpeg, ffprobe, and yt-dlp come with Tala. Once Whisper is ready, paste a supported link and click <strong>Fetch</strong>, click <strong>Files</strong>, or drop audio/video onto Tala.</p>
-        </article>
-      </div>
-      <details class="setup">
-        <summary>Set up the Linux command-line app</summary>
-        <p class="lede">Extract the archive, open a terminal in the extracted folder, and run this command to download the default Whisper model (about 574 MB).</p>
-        <pre><code>./tala --ensure-model</code></pre>
-        <p>Run <code>./tala --help</code> for recording and import options. Keep the extracted <code>tala-tools</code> folder next to the executable.</p>
-      </details>
-      <details class="setup">
-        <summary>Build from source (for developers)</summary>
-        <p class="lede">To compile Tala yourself, install Go 1.25 or later, CMake, pkg-config, and a native compiler toolchain. Run the commands from the Tala source checkout.</p>
-        <div class="setup-grid">
-          <article>
-            <h3>Build the macOS app</h3>
+      <div class="wrap setup-guide" id="how-it-works">
+        <h2>Set up Tala</h2>
+        <div class="setup-list">
+          <details class="setup">
+            <summary>Install on Mac</summary>
+            <ol>
+              <li>Open <strong>Tala.dmg</strong> on an Apple silicon Mac running macOS 14.2 or later. Drag Tala into Applications and open it there.</li>
+              <li>If macOS blocks the app, follow <a href="https://support.apple.com/en-ph/102445">Apple’s instructions</a> in <strong>System Settings → Privacy &amp; Security</strong>.</li>
+              <li>In <strong>Settings → Models</strong>, download <strong>Whisper Large v3 Turbo Q5</strong> (about 574 MB) or choose an existing supported model.</li>
+              <li>On Home, select your microphone and audio source, then choose <strong>Record</strong>. Allow audio and Documents access when prompted.</li>
+            </ol>
+          </details>
+          <details class="setup">
+            <summary>Run the Linux CLI</summary>
+            <p>Extract the x86-64 archive and keep <code>tala-tools</code> beside <code>tala</code>. Open a terminal in that folder and download the default Whisper model (about 574 MB).</p>
+            <pre><code>./tala --ensure-model</code></pre>
+            <p>Run <code>./tala --help</code> for recording and import options. The desktop notebook is available on Mac.</p>
+          </details>
+          <details class="setup">
+            <summary>Import files and links</summary>
+            <p>On Mac, click <strong>Files</strong> or drop audio or video onto Home. For a supported URL, paste the link, click <strong>Fetch</strong>, and choose <strong>Add to queue</strong>. Link imports need an internet connection.</p>
+            <p>Both downloads include FFmpeg, ffprobe and yt-dlp.</p>
+          </details>
+          <details class="setup">
+            <summary>Build from source</summary>
+            <p>Install Go 1.25 or later, CMake, pkg-config and a native compiler toolchain. Run these commands from the <a href="https://github.com/Ajtn05/Tala">Tala source checkout</a>.</p>
+            <h3>macOS app</h3>
             <p>Install Node.js 24 and pnpm 10 for the dashboard.</p>
             <pre><code>make setup
 make web-install
 make bundle
 open dist/Tala.app</code></pre>
-          </article>
-          <article>
-            <h3>Build the Linux CLI</h3>
-            <p>On Debian or Ubuntu, install <code>libasound2-dev</code> before building.</p>
+            <h3>Linux CLI</h3>
+            <p>On Debian or Ubuntu, install <code>libasound2-dev</code> first.</p>
             <pre><code>make setup
 make build</code></pre>
-          </article>
+          </details>
         </div>
-      </details>
+      </div>
     </section>
   </main>
 
   <footer class="wrap site-footer">
-    <span>Tala is open source under the MIT license.</span>
+    <a class="wordmark" href="#top"><img src="assets/tala-icon.png" alt="" width="34" height="34"> Tala</a>
     <div>
       <a href="https://github.com/Ajtn05/Tala">GitHub</a>
+      <a href="https://github.com/Ajtn05/Tala/blob/main/LICENSE">MIT license</a>
       <a href="https://github.com/ggml-org/whisper.cpp">Powered by whisper.cpp</a>
     </div>
   </footer>

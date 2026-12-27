@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 108">
+  <defs>
+    <linearGradient id="rim" x2=".1" y2="1">
+      <stop stop-color="#fff9a9"/><stop offset=".57" stop-color="#f6af18"/><stop offset="1" stop-color="#e97809"/>
+    </linearGradient>
+    <radialGradient id="gold" cx=".44" cy=".3" r=".7">
+      <stop stop-color="#fff394"/><stop offset=".64" stop-color="#ffcf29"/><stop offset="1" stop-color="#ffa30f"/>
+    </radialGradient>
+    <path id="star" d="M43 11Q52 -4 61 11L72 31 94 35Q108 38 98 50L82 67 85 89Q87 104 73 97L52 87 31 97Q17 104 19 89L22 67 6 50Q-4 38 10 35L32 31Z"/>
+  </defs>
+  <use href="#star" y="6" fill="url(#rim)"/>
+  <use href="#star" fill="url(#gold)" stroke="url(#rim)" stroke-width="2"/>
+  <path d="m43 25 6-11q3-5 7 0M11 44l13-3" stroke="#fffcc6" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <g stroke="#613311" stroke-linecap="round" fill="none">
+    <path d="M39 49v6m26-6v6" stroke-width="6"/>
+    <path d="M45 62q7 9 14 0" stroke-width="3.5"/>
+  </g>
+  <path d="M29 60h6m34 0h6" stroke-width="5" stroke-linecap="round" stroke="#ff9570"/>
+</svg>

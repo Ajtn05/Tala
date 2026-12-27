@@ -6,7 +6,6 @@ const sessions = demo.querySelector(".sessions");
 const rows = [...sessions.querySelectorAll("button")];
 const samples = [lines.cloneNode(true), ...Array.from(demo.querySelectorAll("template"), t => t.content)];
 const back = demo.querySelector("#back");
-const hint = demo.querySelector("#demo-hint");
 const find = demo.querySelector("#find");
 const box = demo.querySelector(".search-box");
 const input = box.querySelector("input");
@@ -72,7 +71,6 @@ function showSearch(open) {
 function showHome() {
   back.hidden = true;
   sessions.hidden = false;
-  hint.textContent = "Choose a sample session";
 }
 function openSession(index) {
   const row = rows[index];
@@ -93,7 +91,6 @@ function openSession(index) {
   sessions.hidden = true;
   back.hidden = false;
   lines.scrollTop = 0;
-  hint.textContent = "Search the sample transcript";
 }
 back.onclick = () => {
   showHome();
@@ -195,15 +192,16 @@ motionOff.onchange = () => {
   if (demo.classList.contains("playing")) play();
 };
 
-const wave = demo.querySelector(".wave");
 const heights = [9, 18, 35, 58, 41, 20, 32, 64, 87, 47, 36, 60, 75, 44, 25,
   45, 70, 80, 61, 42, 81, 62, 47, 77, 93, 65, 34, 58, 40, 15, 8];
-heights.forEach((height, i) => {
-  const bar = document.createElement("i");
-  bar.style.setProperty("--height", height + "%");
-  bar.style.setProperty("--delay", -i * .083 + "s");
-  wave.append(bar);
-});
+for (const wave of document.querySelectorAll(".wave")) {
+  heights.forEach((height, i) => {
+    const bar = document.createElement("i");
+    bar.style.setProperty("--height", height + "%");
+    bar.style.setProperty("--delay", -i * .083 + "s");
+    wave.append(bar);
+  });
+}
 function tilt(x, y) {
   demo.style.setProperty("--rx", -y * 4 + "deg");
   demo.style.setProperty("--ry", x * 5 + "deg");
