@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlignLeft,
@@ -18,13 +18,76 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Session } from "@/bridge/types";
+import type { AskChatMessage, Session } from "@/bridge/types";
 import { bridge } from "@/bridge/client";
 import { quick, standard } from "@/design/motion";
 import { IconButton, Popover, RingProgress } from "@/design/primitives";
 import { formatClock, renderMarkdownToHTML } from "@/lib/format";
+import { resolveActiveWhisperModelId } from "@/lib/models";
+import { isSessionTranscribing } from "@/lib/sessions";
 import { useTalaStore } from "@/store/useTalaStore";
 import { LiveWaveform } from "./LiveWaveform";
+
+interface AskAssistantMessageProps {
+  message: AskChatMessage;
+  onLinkClick: (e: React.MouseEvent<HTMLDivElement>) => void;
+  onCopy: (plain: string, html: string) => void;
+}
+
+const AskAssistantMessage = memo(function AskAssistantMessage({
+  message,
+  onLinkClick,
+  onCopy,
+}: AskAssistantMessageProps) {
+  const html = useMemo(
+    () => (message.text ? renderMarkdownToHTML(message.text) : ""),
+    [message.text],
+  );
+
+  if (message.error) {
+    return (
+      <div className="px-1.5 py-1">
+        <p className="text-[12.5px] leading-[1.55] text-[var(--danger)]">{message.error}</p>
+      </div>
+    );
+  }
+
+  if (message.text) {
+    return (
+      <div className="px-1.5 py-1">
+        <div
+          className="tala-prose tala-prose-compact selectable"
+          onClick={onLinkClick}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+        <div className="mt-2.5 flex items-center justify-end">
+          {message.busy ? (
+            <span className="text-[11px] text-[var(--ink-muted)]">Thinking…</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onCopy(message.text, html)}
+              className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              <Copy className="h-3 w-3" />
+              <span>Copy</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (message.busy) {
+    return (
+      <div className="px-1.5 py-1">
+        <p className="text-[12.5px] text-[var(--ink-muted)]">Thinking…</p>
+      </div>
+    );
+  }
+
+  return null;
+});
 
 interface FloatingDockProps {
   session: Session;
@@ -32,6 +95,13 @@ interface FloatingDockProps {
 
 export function FloatingDock({ session }: FloatingDockProps) {
   const live = useTalaStore((s) => s.live);
+  const jobs = useTalaStore((s) => s.jobs);
+  const model = useTalaStore((s) => s.model);
+  const modelCatalog = useTalaStore((s) => s.modelCatalog);
+  const modelInventory = useTalaStore((s) => s.modelInventory);
+  const defaultModelId = useTalaStore((s) => s.defaultModelId);
+  const settings = useTalaStore((s) => s.settings);
+  const recordingModelChoice = useTalaStore((s) => s.recordingModelChoice);
   const meetingSummary = useTalaStore((s) => s.meetingSummary);
   const meetingTemplates = useTalaStore((s) => s.meetingTemplates);
   const askRecipes = useTalaStore((s) => s.askRecipes);
@@ -51,6 +121,7 @@ export function FloatingDock({ session }: FloatingDockProps) {
   const setAskDrawerOpen = useTalaStore((s) => s.setAskDrawerOpen);
   const askMeeting = useTalaStore((s) => s.askMeeting);
   const cancelAsk = useTalaStore((s) => s.cancelAsk);
+  const clearAskHistory = useTalaStore((s) => s.clearAskHistory);
   const openSettings = useTalaStore((s) => s.openSettings);
   const pushToast = useTalaStore((s) => s.pushToast);
   const setError = useTalaStore((s) => s.setError);
@@ -64,6 +135,7 @@ export function FloatingDock({ session }: FloatingDockProps) {
   const [askInput, setAskInput] = useState("");
   const [elapsedSec, setElapsedSec] = useState(0);
   const askInputRef = useRef<HTMLInputElement>(null);
+  const askScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelectedTemplateId(
@@ -73,13 +145,28 @@ export function FloatingDock({ session }: FloatingDockProps) {
 
   const isRecordingThis = live.active && live.sessionId === session.id;
   const isRecordingOther = live.active && live.sessionId !== session.id;
+  const isTranscribing = isSessionTranscribing(session, jobs);
+  const activeModelId = resolveActiveWhisperModelId({
+    choice: recordingModelChoice,
+    model,
+    settingsDefault: settings.defaultModel,
+    defaultModelId,
+    catalog: modelCatalog,
+    inventory: modelInventory,
+  });
   const isEnhancingThis = Boolean(
     generatingSummaryIds[session.id] ||
       (meetingSummary.busy && meetingSummary.sessionId === session.id),
   );
   const askState = meetingAsk[session.id] || { busy: false, text: "", error: "" };
 
-  // Update live clock every 1s while recording this session
+  useEffect(() => {
+    if (isTranscribing && templateMenuOpen) {
+      setTemplateMenuOpen(false);
+    }
+  }, [isTranscribing, templateMenuOpen]);
+
+  // Update live clock every 1s while recording this session (paused while live.paused)
   useEffect(() => {
     if (!isRecordingThis) {
       setElapsedSec(0);
@@ -95,11 +182,12 @@ export function FloatingDock({ session }: FloatingDockProps) {
       return 0;
     };
     setElapsedSec(computeElapsed());
+    if (live.paused) return;
     const id = window.setInterval(() => {
       setElapsedSec(computeElapsed());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isRecordingThis, live.started]);
+  }, [isRecordingThis, live.started, live.paused]);
 
   useEffect(() => {
     if (askDrawerOpen) {
@@ -109,10 +197,32 @@ export function FloatingDock({ session }: FloatingDockProps) {
     return undefined;
   }, [askDrawerOpen]);
 
-  const askAnswerHtml = useMemo(
-    () => (askState.text ? renderMarkdownToHTML(askState.text) : ""),
-    [askState.text],
-  );
+  const askMessages = useMemo<AskChatMessage[]>(() => {
+    if (askState.messages && askState.messages.length > 0) {
+      return askState.messages;
+    }
+    if (askState.text || askState.error || askState.busy) {
+      return [
+        {
+          id: "ask-legacy",
+          role: "assistant",
+          text: askState.text,
+          error: askState.error || undefined,
+          busy: askState.busy,
+        },
+      ];
+    }
+    return [];
+  }, [askState]);
+
+  const lastAskMessage = askMessages[askMessages.length - 1];
+  useEffect(() => {
+    if (!askDrawerOpen) return;
+    const el = askScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [askDrawerOpen, askMessages.length, lastAskMessage?.text, lastAskMessage?.error]);
 
   const activeTemplate = useMemo(
     () => meetingTemplates.find((t) => t.id === selectedTemplateId),
@@ -120,7 +230,7 @@ export function FloatingDock({ session }: FloatingDockProps) {
   );
 
   const activeProviderLabel = meetingSummary.providerName
-    ? `${meetingSummary.providerName}${meetingSummary.modelId ? ` · ${meetingSummary.modelId}` : ""}`
+    ? `${meetingSummary.providerName}${meetingSummary.modelId ? ` · ${meetingSummary.modelId}` : ""}${meetingSummary.reasoning ? ` · ${meetingSummary.reasoning}` : ""}`
     : meetingSummary.ready
       ? "Local model ready"
       : "No model configured";
@@ -230,12 +340,12 @@ export function FloatingDock({ session }: FloatingDockProps) {
     void askMeeting(session.id, q);
   };
 
-  const handleCopyAskAnswer = async () => {
-    if (!askState.text.trim()) return;
+  const handleCopyAskMessage = async (plain: string, html: string) => {
+    if (!plain.trim()) return;
     try {
       await bridge.rpc("copyRich", {
-        html: askAnswerHtml,
-        plain: askState.text,
+        html,
+        plain,
         toast: "Answer copied",
       });
     } catch (err) {
@@ -249,9 +359,30 @@ export function FloatingDock({ session }: FloatingDockProps) {
       ? "enhancing"
       : "idle";
 
+  const handleAskLinkClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const anchor = target?.closest("a");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    if (!/^https?:\/\//i.test(href)) return;
+    try {
+      const parsed = new URL(href);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        e.preventDefault();
+        void bridge.rpc("openSignIn", { url: href, browser: "other" });
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  };
+
   return (
-    <div className="pointer-events-none flex flex-col items-center">
-      {/* Ask Tala Drawer — crisp opaque panel directly above the dock */}
+    <div className="pointer-events-none flex w-full max-w-full flex-col items-center">
+      {/* Ask Tala Drawer — crisp opaque chat panel directly above the dock */}
       <AnimatePresence>
         {askDrawerOpen && (
           <motion.div
@@ -260,101 +391,113 @@ export function FloatingDock({ session }: FloatingDockProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={standard}
-            className="pointer-events-auto mb-2.5 w-[min(560px,calc(100vw-32px))] tala-panel rounded-[12px] shadow-[var(--shadow-lg)] p-3"
+            className="pointer-events-auto mb-2.5 w-[min(calc(100vw-24px),clamp(340px,68vw,740px))] max-h-[min(66vh,calc(100vh-156px))] flex flex-col overflow-hidden tala-panel rounded-[12px] shadow-[var(--shadow-lg)]"
           >
-            <div className="flex items-center justify-between mb-2">
+            <div className="shrink-0 flex items-center justify-between px-4 py-2.5">
               <div className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink)]">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
                 <span>Ask Tala</span>
               </div>
-              <IconButton
-                size="sm"
-                aria-label="Close Ask Tala"
-                onClick={() => setAskDrawerOpen(false)}
-              >
-                <X className="h-3.5 w-3.5" />
-              </IconButton>
+              <div className="flex items-center gap-1">
+                {askMessages.length > 0 && !askState.busy && (
+                  <button
+                    type="button"
+                    onClick={() => clearAskHistory(session.id)}
+                    className="rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-[var(--ink-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+                <IconButton
+                  size="sm"
+                  aria-label="Close Ask Tala"
+                  onClick={() => setAskDrawerOpen(false)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </IconButton>
+              </div>
             </div>
 
-            {/* Borderless soft recipe chips */}
-            {askRecipes.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1.5">
-                {askRecipes.map((recipe) => (
-                  <button
-                    key={recipe.id}
-                    type="button"
-                    disabled={askState.busy}
-                    title={recipe.description}
-                    onClick={() => void askMeeting(session.id, recipe.label, recipe.id)}
-                    className="shrink-0 rounded-[7px] bg-[var(--surface-soft)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] transition-colors cursor-pointer disabled:opacity-45"
-                  >
-                    {recipe.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Input row */}
-            <form onSubmit={handleAskSubmit} className="flex items-center gap-2">
-              <input
-                ref={askInputRef}
-                type="text"
-                value={askInput}
-                onChange={(e) => setAskInput(e.target.value)}
-                placeholder="Ask about this meeting"
-                className="flex-1 h-9 rounded-[7px] bg-[var(--surface-soft)] px-3 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:ring-1 focus:ring-[var(--accent-ring)] transition-shadow"
-              />
-              {askState.busy ? (
-                <button
-                  type="button"
-                  onClick={() => void cancelAsk(session.id)}
-                  className="inline-flex h-9 items-center gap-1 rounded-[7px] bg-[var(--surface-soft)] border border-[var(--line)] px-3 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                >
-                  <Square className="h-3 w-3" />
-                  <span>Stop</span>
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!askInput.trim()}
-                  aria-label="Send question"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-[7px] bg-[var(--primary)] text-[var(--primary-ink)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </form>
-
-            {/* Streaming Markdown answer area below a single hairline */}
-            {(askState.text || askState.error || askState.busy) && (
-              <div className="mt-3 pt-2.5 border-t border-[var(--line)] max-h-[260px] overflow-y-auto">
-                {askState.error ? (
-                  <p className="text-[12.5px] text-[var(--danger)]">{askState.error}</p>
-                ) : askState.text ? (
-                  <>
-                    <div
-                      className="tala-prose selectable text-[13px] leading-[1.6]"
-                      dangerouslySetInnerHTML={{ __html: askAnswerHtml }}
-                    />
-                    <div className="mt-2 flex items-center justify-between">
-                      <span className="text-[11px] text-[var(--ink-muted)]">
-                        {askState.busy ? "Thinking…" : "Grounded in this session"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyAskAnswer()}
-                        className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] transition-colors cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        <span>Copy</span>
-                      </button>
+            {/* Scrollable chat thread */}
+            {askMessages.length > 0 && (
+              <div
+                ref={askScrollRef}
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-[var(--line)] px-5 py-4 space-y-4"
+              >
+                {askMessages.map((msg) =>
+                  msg.role === "user" ? (
+                    <div key={msg.id} className="flex justify-end">
+                      <div className="max-w-[85%] rounded-[10px] bg-[var(--surface-soft)] px-3.5 py-2 text-[13px] leading-[1.5] text-[var(--ink)] selectable">
+                        {msg.text}
+                      </div>
                     </div>
-                  </>
-                ) : (
-                  <p className="text-[12px] text-[var(--ink-muted)]">Thinking…</p>
+                  ) : (
+                    <AskAssistantMessage
+                      key={msg.id}
+                      message={msg}
+                      onLinkClick={handleAskLinkClick}
+                      onCopy={(plain, html) => void handleCopyAskMessage(plain, html)}
+                    />
+                  ),
                 )}
               </div>
             )}
+
+            {/* Bottom composer */}
+            <div
+              className={`shrink-0 px-4 pb-3.5 ${
+                askMessages.length > 0 ? "pt-2.5 border-t border-[var(--line)]" : "pt-0.5"
+              }`}
+            >
+              {/* Borderless soft recipe chips */}
+              {askRecipes.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-2.5">
+                  {askRecipes.map((recipe) => (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      disabled={askState.busy}
+                      title={recipe.description}
+                      onClick={() => void askMeeting(session.id, recipe.label, recipe.id)}
+                      className="shrink-0 rounded-[7px] bg-[var(--surface-soft)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] transition-colors cursor-pointer disabled:opacity-45"
+                    >
+                      {recipe.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Input row */}
+              <form onSubmit={handleAskSubmit} className="flex items-center gap-2">
+                <input
+                  ref={askInputRef}
+                  type="text"
+                  value={askInput}
+                  onChange={(e) => setAskInput(e.target.value)}
+                  placeholder={askMessages.length > 0 ? "Ask a follow-up…" : "Ask about this meeting"}
+                  className="flex-1 h-9 rounded-[7px] bg-[var(--surface-soft)] px-3 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none focus:ring-1 focus:ring-[var(--accent-ring)] transition-shadow"
+                />
+                {askState.busy ? (
+                  <button
+                    type="button"
+                    onClick={() => void cancelAsk(session.id)}
+                    className="inline-flex h-9 items-center gap-1 rounded-[7px] bg-[var(--surface-soft)] border border-[var(--line)] px-3 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  >
+                    <Square className="h-3 w-3" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!askInput.trim()}
+                    aria-label="Send question"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-[7px] bg-[var(--primary)] text-[var(--primary-ink)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </form>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -444,13 +587,19 @@ export function FloatingDock({ session }: FloatingDockProps) {
               {/* Record */}
               <button
                 type="button"
-                disabled={isRecordingOther}
+                disabled={isTranscribing || isRecordingOther || !activeModelId}
                 title={
-                  isRecordingOther
-                    ? "Stop the active recording before starting another"
-                    : "Record into this session"
+                  isTranscribing
+                    ? "Wait for transcription to finish before recording"
+                    : isRecordingOther
+                      ? "Stop the active recording before starting another"
+                      : !activeModelId
+                        ? "Download or select a Whisper model first"
+                        : "Record into this session"
                 }
-                onClick={() => void startRecordingInSession(session.id)}
+                onClick={() =>
+                  void startRecordingInSession(session.id, activeModelId || undefined)
+                }
                 className="inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)] transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
               >
                 <span className="h-[7px] w-[7px] rounded-full bg-[var(--danger)]" />
@@ -459,34 +608,65 @@ export function FloatingDock({ session }: FloatingDockProps) {
 
               <div className="h-4 w-px bg-[var(--line)]" />
 
-              {/* Enhance (the ONLY filled button) */}
-              <div className="inline-flex items-center rounded-[7px] bg-[var(--primary)] text-[var(--primary-ink)]">
+              {/* Enhance (the ONLY filled button; greyed out while transcribing) */}
+              <div
+                className={`inline-flex items-center rounded-[7px] transition-colors ${
+                  isTranscribing
+                    ? "bg-[var(--surface-soft)] text-[var(--ink-muted)] border border-[var(--line)] opacity-75"
+                    : "bg-[var(--primary)] text-[var(--primary-ink)]"
+                }`}
+              >
                 <button
                   type="button"
+                  disabled={isTranscribing}
                   title={
-                    activeTemplate
-                      ? `Enhance with ${activeTemplate.name}`
-                      : "Enhance notes"
+                    isTranscribing
+                      ? "Available once transcription finishes"
+                      : activeTemplate
+                        ? `Enhance with ${activeTemplate.name}`
+                        : "Enhance notes"
                   }
                   onClick={() => void enhanceMeeting(session.id, selectedTemplateId)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-l-[7px] pl-3 pr-2 text-[12.5px] font-semibold hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-l-[7px] pl-3 pr-2 text-[12.5px] font-semibold transition-all ${
+                    isTranscribing
+                      ? "cursor-not-allowed"
+                      : "hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                  }`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>Enhance</span>
                 </button>
-                <span className="h-4 w-px bg-[var(--primary-ink)]/25" />
+                <span
+                  className={`h-4 w-px ${
+                    isTranscribing ? "bg-[var(--line)]" : "bg-[var(--primary-ink)]/25"
+                  }`}
+                />
                 <Popover
                   open={templateMenuOpen}
-                  onOpenChange={setTemplateMenuOpen}
+                  onOpenChange={(next) => {
+                    if (!isTranscribing) setTemplateMenuOpen(next);
+                  }}
                   side="top"
                   align="center"
                   className="w-[240px]"
                   trigger={
                     <button
                       type="button"
+                      disabled={isTranscribing}
                       aria-label="Choose enhancement template"
-                      onClick={() => setTemplateMenuOpen((v) => !v)}
-                      className="inline-flex h-8 w-7 items-center justify-center rounded-r-[7px] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
+                      title={
+                        isTranscribing
+                          ? "Available once transcription finishes"
+                          : "Choose enhancement template"
+                      }
+                      onClick={() => {
+                        if (!isTranscribing) setTemplateMenuOpen((v) => !v);
+                      }}
+                      className={`inline-flex h-8 w-7 items-center justify-center rounded-r-[7px] transition-all ${
+                        isTranscribing
+                          ? "cursor-not-allowed"
+                          : "hover:brightness-105 active:scale-[0.98] cursor-pointer"
+                      }`}
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>

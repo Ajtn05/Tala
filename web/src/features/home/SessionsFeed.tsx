@@ -588,7 +588,15 @@ export function SessionsFeed() {
                         </div>
 
                         <div className="hidden sm:block text-right text-[12px] tabular-nums text-[var(--ink-secondary)]">
-                          {session.duration > 0 ? formatDuration(session.duration) : "—"}
+                          {session.status === "processing" ? (
+                            <span className="text-[var(--accent)] font-medium">
+                              Transcribing…
+                            </span>
+                          ) : session.duration > 0 ? (
+                            formatDuration(session.duration)
+                          ) : (
+                            "—"
+                          )}
                         </div>
 
                         <div className="text-right text-[12px] tabular-nums text-[var(--ink-secondary)]">

@@ -54,6 +54,42 @@ export function formatTimeOnly(iso: string): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+export function isFutureCalendarDay(iso: string, now: Date = new Date()): boolean {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return startOfTarget > startOfToday;
+}
+
+export function formatUpcomingEventTime(
+  iso: string,
+  opts?: { includeToday?: boolean; now?: Date },
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = opts?.now ?? new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfTarget - startOfToday) / (1000 * 60 * 60 * 24));
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (diffDays <= 0) {
+    return opts?.includeToday ? `Today, ${time}` : time;
+  }
+  if (diffDays === 1) {
+    return `Tomorrow, ${time}`;
+  }
+  if (diffDays < 7) {
+    const weekday = d.toLocaleDateString([], { weekday: "short" });
+    return `${weekday}, ${time}`;
+  }
+  const dateLabel = d.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+  });
+  return `${dateLabel}, ${time}`;
+}
+
 export function dateGroupLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Earlier";
@@ -115,6 +151,89 @@ mdRenderer.validateLink = (url: string) => {
   }
 };
 
+mdRenderer.renderer.rules.table_open = () => '<div class="tala-table-wrap"><table>';
+mdRenderer.renderer.rules.table_close = () => "</table></div>";
+
+mdRenderer.core.ruler.after("inline", "tala_task_lists", (state) => {
+  const tokens = state.tokens;
+  const listStack: { type: string; token: (typeof tokens)[number]; hasTask: boolean }[] = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type === "bullet_list_open" || tok.type === "ordered_list_open") {
+      listStack.push({ type: tok.type, token: tok, hasTask: false });
+      continue;
+    }
+    if (tok.type === "bullet_list_close" || tok.type === "ordered_list_close") {
+      const entry = listStack.pop();
+      if (entry && entry.type === "bullet_list_open" && entry.hasTask) {
+        entry.token.attrJoin("class", "tala-task-list");
+      }
+      continue;
+    }
+    if (
+      tok.type === "list_item_open" &&
+      listStack.length > 0 &&
+      listStack[listStack.length - 1].type === "bullet_list_open" &&
+      i + 2 < tokens.length &&
+      tokens[i + 1].type === "paragraph_open" &&
+      tokens[i + 2].type === "inline"
+    ) {
+      const inline = tokens[i + 2];
+      const firstChild = inline.children?.[0];
+      if (firstChild && firstChild.type === "text") {
+        const match = /^\[([ xX])\](?:\s+)/.exec(firstChild.content);
+        if (match) {
+          const checked = match[1].toLowerCase() === "x";
+          firstChild.content = firstChild.content.slice(match[0].length);
+          inline.content = inline.content.replace(/^\[([ xX])\](?:\s+)/, "");
+          tok.attrJoin("class", "tala-task-item");
+          tok.attrSet("data-checked", checked ? "true" : "false");
+          listStack[listStack.length - 1].hasTask = true;
+        }
+      }
+    }
+  }
+});
+
+function normalizeAgentMarkdown(raw: string): string {
+  let normalized = (raw || "").replace(/\r\n?/g, "\n");
+  let trimmed = normalized.trim();
+  for (let i = 0; i < 3; i++) {
+    if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) break;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        Object.keys(parsed).length === 1 &&
+        typeof (parsed as { answer?: unknown }).answer === "string" &&
+        (parsed as { answer: string }).answer.trim() !== ""
+      ) {
+        normalized = (parsed as { answer: string }).answer.replace(/\r\n?/g, "\n");
+        trimmed = normalized.trim();
+        continue;
+      }
+    } catch {
+      // Not a JSON answer wrapper
+    }
+    break;
+  }
+  if (
+    !trimmed.includes("\n") &&
+    /\\n(?:#{1,6}\s|[-*+]\s|\d+\.\s|\||>|```|\*\*|\\n)/.test(normalized)
+  ) {
+    normalized = normalized.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
+    trimmed = normalized.trim();
+  }
+  const fenceMatch = /^```(?:markdown|md)[ \t]*\n([\s\S]*?)\n```$/.exec(trimmed);
+  if (fenceMatch && !/^```/m.test(fenceMatch[1])) {
+    return fenceMatch[1];
+  }
+  return normalized;
+}
+
 export function renderMarkdownToHTML(source: string): string {
-  return mdRenderer.render(source || "");
+  return mdRenderer.render(normalizeAgentMarkdown(source));
 }

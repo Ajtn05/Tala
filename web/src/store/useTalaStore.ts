@@ -1,16 +1,23 @@
 import { create } from "zustand";
 import { bridge, BridgeError } from "@/bridge/client";
+import { resolveActiveWhisperModelId } from "@/lib/models";
 import {
   applyThemeToDOM,
+  applyUiZoom,
+  clampUiZoom,
   getSavedAppearance,
+  getSavedCalendarLookaheadDays,
   getSavedDisplayMode,
   getSavedDraftMap,
   getSavedFontSize,
   getSavedHistoryGroup,
   getSavedHistorySort,
   getSavedScheme,
+  getSavedUiZoom,
+  normalizeCalendarLookaheadDays,
   preferences,
   saveDraftMap,
+  type CalendarLookaheadDays,
 } from "@/bridge/preferences";
 import type {
   AppearanceMode,
@@ -42,6 +49,7 @@ import type {
   SessionViewMode,
   Settings,
   Snapshot,
+  AskChatMessage,
   AskMeetingRecipe,
 } from "@/bridge/types";
 
@@ -108,6 +116,7 @@ interface TalaStoreState {
   resolvedAppearance: ResolvedAppearance;
   displayMode: DisplayMode;
   fontSize: number;
+  uiZoom: number;
   autoScroll: boolean;
 
   // Home feed filters & search
@@ -134,6 +143,7 @@ interface TalaStoreState {
 
   // Granola additions
   calendarEnabled: boolean;
+  calendarLookaheadDays: CalendarLookaheadDays;
   calendarStatus: CalendarStatus["status"];
   calendarEvents: CalendarEvent[];
   globalHotkeyEnabled: boolean;
@@ -176,6 +186,8 @@ interface TalaStoreState {
   setAppearance: (appearance: AppearanceMode) => void;
   setDisplayMode: (mode: DisplayMode) => void;
   adjustFontSize: (delta: number) => void;
+  adjustUiZoom: (delta: number) => void;
+  resetUiZoom: () => void;
   setAutoScroll: (enabled: boolean) => void;
 
   // Home filter actions
@@ -212,6 +224,7 @@ interface TalaStoreState {
   setAskDrawerOpen: (open: boolean) => void;
   askMeeting: (id: string, question: string, recipe?: string) => Promise<void>;
   cancelAsk: (id: string) => Promise<void>;
+  clearAskHistory: (id: string) => void;
 
   // Transcript corrections & review
   correctSegment: (id: string, segmentId: string, text: string | null) => Promise<void>;
@@ -239,6 +252,7 @@ interface TalaStoreState {
   // Granola native additions
   refreshCalendar: () => Promise<void>;
   setCalendarEnabled: (enabled: boolean) => Promise<void>;
+  setCalendarLookaheadDays: (days: number) => Promise<void>;
   setGlobalHotkeyEnabled: (enabled: boolean) => Promise<void>;
   setModelPickerModalOpen: (open: boolean) => void;
 }
@@ -246,6 +260,7 @@ interface TalaStoreState {
 let toastSeq = 0;
 let searchSeq = 0;
 let sessionOpenSeq = 0;
+let askMsgSeq = 0;
 let initialized = false;
 const noteTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const enhancedTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -263,7 +278,7 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
   jobs: [],
   sessions: [],
   defaultModelId: "large-v3-turbo-q5",
-  settings: { modelPath: "", modelDir: "", language: "taglish", prompt: "", menuBarIcon: true },
+  settings: { modelPath: "", modelDir: "", language: "auto", prompt: "", menuBarIcon: true },
   dependencies: {},
   output: "",
   tensorAcceleration: "",
@@ -294,6 +309,7 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
   resolvedAppearance: initialResolved,
   displayMode: getSavedDisplayMode(),
   fontSize: getSavedFontSize(),
+  uiZoom: getSavedUiZoom(),
   autoScroll: true,
 
   historyQuery: "",
@@ -317,6 +333,7 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
   showUrlInput: false,
 
   calendarEnabled: preferences.get("calendarEnabled") !== "false",
+  calendarLookaheadDays: getSavedCalendarLookaheadDays(),
   calendarStatus: "notDetermined",
   calendarEvents: [],
   globalHotkeyEnabled: preferences.get("globalHotkeyEnabled") === "true",
@@ -387,25 +404,45 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
             break;
           }
           case "correction": {
-            const payload = evt.data as { id: string; segment: string; text?: string | null };
+            const payload = evt.data as {
+              id?: string;
+              ID?: string;
+              segment?: string;
+              Segment?: string;
+              text?: string | null;
+              Text?: string | null;
+            };
+            const id = payload.id ?? payload.ID;
+            const segment = payload.segment ?? payload.Segment;
+            const text =
+              payload.text !== undefined ? payload.text : payload.Text;
             const sel = state.selectedSession;
-            if (sel && sel.id === payload.id) {
+            if (sel && id && segment && sel.id === id) {
               const corrections = { ...(sel.corrections || {}) };
-              if (payload.text == null) delete corrections[payload.segment];
-              else corrections[payload.segment] = payload.text;
+              if (text == null) delete corrections[segment];
+              else corrections[segment] = text;
               set({ selectedSession: { ...sel, corrections } });
             }
             break;
           }
           case "reviewSuggestion": {
-            const payload = evt.data as { id: string; segment: string; text?: string | null; accepted?: boolean };
+            const payload = evt.data as {
+              sessionId?: string;
+              id?: string;
+              segmentId?: string;
+              segment?: string;
+              text?: string | null;
+              accepted?: boolean;
+            };
+            const sessionId = payload.sessionId ?? payload.id;
+            const segmentId = payload.segmentId ?? payload.segment;
             const sel = state.selectedSession;
-            if (sel && sel.id === payload.id) {
+            if (sel && sessionId && segmentId && sel.id === sessionId) {
               const suggestions = { ...(sel.suggestions || {}) };
               if (payload.text == null || payload.accepted !== undefined) {
-                delete suggestions[payload.segment];
+                delete suggestions[segmentId];
               } else {
-                suggestions[payload.segment] = payload.text;
+                suggestions[segmentId] = payload.text;
               }
               set({ selectedSession: { ...sel, suggestions } });
             }
@@ -451,16 +488,44 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
           case "meetingAsk": {
             const payload = evt.data as { sessionId: string; busy: boolean; text: string; error: string };
             if (payload?.sessionId) {
-              set((s) => ({
-                meetingAsk: {
-                  ...s.meetingAsk,
-                  [payload.sessionId]: {
-                    busy: !!payload.busy,
-                    text: payload.text || "",
-                    error: payload.error || "",
+              set((s) => {
+                const prevMessages = s.meetingAsk[payload.sessionId]?.messages || [];
+                const last = prevMessages[prevMessages.length - 1];
+                let nextMessages: AskChatMessage[];
+                if (last && last.role === "assistant" && (last.busy || !payload.busy)) {
+                  nextMessages = [
+                    ...prevMessages.slice(0, -1),
+                    {
+                      ...last,
+                      busy: !!payload.busy,
+                      text: payload.text || (payload.busy ? last.text : ""),
+                      error: payload.error || "",
+                    },
+                  ];
+                } else {
+                  nextMessages = [
+                    ...prevMessages,
+                    {
+                      id: `ask-${++askMsgSeq}`,
+                      role: "assistant",
+                      text: payload.text || "",
+                      error: payload.error || "",
+                      busy: !!payload.busy,
+                    },
+                  ];
+                }
+                return {
+                  meetingAsk: {
+                    ...s.meetingAsk,
+                    [payload.sessionId]: {
+                      busy: !!payload.busy,
+                      text: payload.text || "",
+                      error: payload.error || "",
+                      messages: nextMessages,
+                    },
                   },
-                },
-              }));
+                };
+              });
             }
             break;
           }
@@ -503,6 +568,7 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       });
     }
 
+    applyUiZoom(get().uiZoom);
     await get().refreshSnapshot();
 
     // Restore last selected session if still present
@@ -585,6 +651,21 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
 
   openSession: async (id: string) => {
     if (!id) return false;
+    const currentId = get().selectedSession?.id;
+    if (currentId && currentId !== id) {
+      const noteTimer = noteTimers.get(currentId);
+      if (noteTimer) {
+        clearTimeout(noteTimer);
+        noteTimers.delete(currentId);
+        void get().flushMeetingNotes(currentId);
+      }
+      const enhancedTimer = enhancedTimers.get(currentId);
+      if (enhancedTimer) {
+        clearTimeout(enhancedTimer);
+        enhancedTimers.delete(currentId);
+        void get().flushEnhancedNotes(currentId);
+      }
+    }
     const seq = ++sessionOpenSeq;
     try {
       const session = await bridge.rpc<Session | null>("get", id);
@@ -613,6 +694,21 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
   },
 
   goHome: () => {
+    const currentId = get().selectedSession?.id;
+    if (currentId) {
+      const noteTimer = noteTimers.get(currentId);
+      if (noteTimer) {
+        clearTimeout(noteTimer);
+        noteTimers.delete(currentId);
+        void get().flushMeetingNotes(currentId);
+      }
+      const enhancedTimer = enhancedTimers.get(currentId);
+      if (enhancedTimer) {
+        clearTimeout(enhancedTimer);
+        enhancedTimers.delete(currentId);
+        void get().flushEnhancedNotes(currentId);
+      }
+    }
     sessionOpenSeq++;
     preferences.remove("selectedSession");
     set({
@@ -688,6 +784,19 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
     set({ fontSize: next });
   },
 
+  adjustUiZoom: (delta) => {
+    const next = clampUiZoom(get().uiZoom + delta);
+    preferences.set("uiZoom", String(next));
+    applyUiZoom(next);
+    set({ uiZoom: next });
+  },
+
+  resetUiZoom: () => {
+    preferences.set("uiZoom", "1");
+    applyUiZoom(1);
+    set({ uiZoom: 1 });
+  },
+
   setAutoScroll: (enabled) => set({ autoScroll: enabled }),
 
   setHistoryQuery: (q) => {
@@ -730,7 +839,16 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       if (created?.id) {
         await get().openSession(created.id);
         if (opts.autoRecord && !get().live.active) {
-          await get().startRecordingInSession(created.id);
+          const s = get();
+          const activeModelId = resolveActiveWhisperModelId({
+            choice: s.recordingModelChoice,
+            model: s.model,
+            settingsDefault: s.settings.defaultModel,
+            defaultModelId: s.defaultModelId,
+            catalog: s.modelCatalog,
+            inventory: s.modelInventory,
+          });
+          await get().startRecordingInSession(created.id, activeModelId || undefined);
         }
         return created;
       }
@@ -935,9 +1053,9 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
 
   flushMeetingNotes: async (id) => {
     const draft = get().meetingDrafts[id];
+    if (draft === undefined) return;
     const sel = get().selectedSession;
-    const saved = sel?.id === id ? sel.meeting?.notes || "" : "";
-    if (draft === undefined || draft === saved) return;
+    if (sel?.id === id && draft === (sel.meeting?.notes || "")) return;
     set((s) => ({
       savingNotes: { ...s.savingNotes, [id]: true },
       noteSaveErrors: { ...s.noteSaveErrors, [id]: "" },
@@ -991,9 +1109,9 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
 
   flushEnhancedNotes: async (id) => {
     const draft = get().enhancedDrafts[id];
+    if (draft === undefined) return;
     const sel = get().selectedSession;
-    const saved = sel?.id === id ? sel.meeting?.summary || "" : "";
-    if (draft === undefined || draft === saved) return;
+    if (sel?.id === id && draft === (sel.meeting?.summary || "")) return;
     set((s) => ({
       savingEnhanced: { ...s.savingEnhanced, [id]: true },
       enhancedSaveErrors: { ...s.enhancedSaveErrors, [id]: "" },
@@ -1058,10 +1176,23 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       }
     }
 
+    const currentView =
+      state.sessionViewOverrides[id] ||
+      (state.selectedSession?.id === id
+        ? (state.selectedSession.preferredView as SessionViewMode)
+        : undefined) ||
+      (state.selectedSession?.id === id && state.selectedSession.type === "meeting"
+        ? "notes"
+        : "transcript");
+    if (state.selectedSession?.id === id && currentView === "transcript") {
+      get().setSessionViewMode(id, "split");
+    }
+
     set((s) => ({
       generatingSummaryIds: { ...s.generatingSummaryIds, [id]: true },
       summaryNotices: { ...s.summaryNotices, [id]: "" },
       enhancedReadyIds: { ...s.enhancedReadyIds, [id]: false },
+      notebookTabs: { ...s.notebookTabs, [id]: "enhanced" },
     }));
 
     try {
@@ -1082,24 +1213,52 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
                 title: meeting.suggestedTitle || s.selectedSession.title,
               }
             : s.selectedSession;
+        const userSwitchedToNotes = s.notebookTabs[id] === "notes";
         return {
           selectedSession: nextSelected,
-          notebookTabs: meeting?.summary
-            ? { ...s.notebookTabs, [id]: "enhanced" }
-            : s.notebookTabs,
+          enhancedReadyIds:
+            meeting?.summary && userSwitchedToNotes
+              ? { ...s.enhancedReadyIds, [id]: true }
+              : s.enhancedReadyIds,
         };
       });
       void get().refreshSessions();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (/cancel/i.test(msg)) {
-        set((s) => ({
-          summaryNotices: { ...s.summaryNotices, [id]: "Enhancement canceled." },
-        }));
+      const canceled = /cancel/i.test(msg);
+      if (canceled) {
+        set((s) => {
+          const hasExisting = Boolean(
+            (
+              s.enhancedDrafts[id] ??
+              (s.selectedSession?.id === id ? s.selectedSession.meeting?.summary : "") ??
+              ""
+            ).trim(),
+          );
+          return {
+            summaryNotices: { ...s.summaryNotices, [id]: "Enhancement canceled." },
+            notebookTabs: hasExisting
+              ? s.notebookTabs
+              : { ...s.notebookTabs, [id]: "notes" },
+          };
+        });
       } else {
-        set((s) => ({
-          summaryNotices: { ...s.summaryNotices, [id]: `Enhancement failed: ${msg}` },
-        }));
+        set((s) => {
+          const hasExisting = Boolean(
+            (
+              s.enhancedDrafts[id] ??
+              (s.selectedSession?.id === id ? s.selectedSession.meeting?.summary : "") ??
+              ""
+            ).trim(),
+          );
+          return {
+            summaryNotices: { ...s.summaryNotices, [id]: `Enhancement failed: ${msg}` },
+            notebookTabs: hasExisting
+              ? s.notebookTabs
+              : { ...s.notebookTabs, [id]: "notes" },
+          };
+        });
+        get().setError(err);
       }
     } finally {
       set((s) => {
@@ -1162,7 +1321,7 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
   setAskDrawerOpen: (open) => set({ askDrawerOpen: open }),
 
   askMeeting: async (id, question, recipe = "") => {
-    const { meetingSummary, settings } = get();
+    const { meetingSummary, settings, meetingAsk } = get();
     const provider = meetingSummary.provider || "";
     if (provider && !settings.skipCloudConfirm) {
       if (
@@ -1173,7 +1332,34 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
         return;
       }
     }
-    set({ askDrawerOpen: true });
+    const prevMessages = meetingAsk[id]?.messages || [];
+    const history = prevMessages
+      .filter((m) => !m.busy && !m.error && m.text.trim())
+      .slice(-12)
+      .map((m) => ({ role: m.role, content: m.text }));
+    const userMsg: AskChatMessage = {
+      id: `ask-${++askMsgSeq}`,
+      role: "user",
+      text: question.trim(),
+    };
+    const assistantMsg: AskChatMessage = {
+      id: `ask-${++askMsgSeq}`,
+      role: "assistant",
+      text: "",
+      busy: true,
+    };
+    set((s) => ({
+      askDrawerOpen: true,
+      meetingAsk: {
+        ...s.meetingAsk,
+        [id]: {
+          busy: true,
+          text: "",
+          error: "",
+          messages: [...(s.meetingAsk[id]?.messages || []), userMsg, assistantMsg],
+        },
+      },
+    }));
     try {
       await bridge.rpc("askMeeting", {
         sessionId: id,
@@ -1182,10 +1368,38 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
         provider,
         model: provider ? meetingSummary.modelId || "" : "",
         account: meetingSummary.account || "",
+        ...(history.length > 0 ? { history } : {}),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!/cancel/i.test(msg)) get().setError(err);
+      const canceled = /cancel/i.test(msg);
+      if (get().meetingAsk[id]?.busy) {
+        set((s) => {
+          const current = s.meetingAsk[id];
+          if (!current?.busy) return s;
+          const msgs = current.messages || [];
+          const last = msgs[msgs.length - 1];
+          const nextMsgs =
+            last && last.role === "assistant" && last.busy
+              ? [
+                  ...msgs.slice(0, -1),
+                  { ...last, busy: false, error: canceled ? "" : msg },
+                ]
+              : msgs;
+          return {
+            meetingAsk: {
+              ...s.meetingAsk,
+              [id]: {
+                ...current,
+                busy: false,
+                error: canceled ? "" : msg,
+                messages: nextMsgs,
+              },
+            },
+          };
+        });
+      }
+      if (!canceled) get().setError(err);
     }
   },
 
@@ -1196,6 +1410,14 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       // ignore
     }
   },
+
+  clearAskHistory: (id) =>
+    set((s) => {
+      if (s.meetingAsk[id]?.busy) return s;
+      const next = { ...s.meetingAsk };
+      delete next[id];
+      return { meetingAsk: next };
+    }),
 
   correctSegment: async (id, segmentId, text) => {
     try {
@@ -1412,13 +1634,16 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       set({ calendarEvents: [] });
       return;
     }
+    const days = get().calendarLookaheadDays;
     try {
       const status = await bridge.rpc<CalendarStatus>("calendarStatus");
       const nextStatus = status?.status || "unavailable";
       set({ calendarStatus: nextStatus });
       if (nextStatus === "authorized") {
-        const events = await bridge.rpc<CalendarEvent[]>("calendarUpcoming");
-        set({ calendarEvents: Array.isArray(events) ? events : [] });
+        const events = await bridge.rpc<CalendarEvent[]>("calendarUpcoming", { days });
+        if (get().calendarEnabled && get().calendarLookaheadDays === days) {
+          set({ calendarEvents: Array.isArray(events) ? events : [] });
+        }
       } else {
         set({ calendarEvents: [] });
       }
@@ -1434,16 +1659,29 @@ export const useTalaStore = create<TalaStoreState>((set, get) => ({
       set({ calendarEvents: [] });
       return;
     }
+    const days = get().calendarLookaheadDays;
     try {
       const res = await bridge.rpc<{ status: CalendarStatus["status"]; events?: CalendarEvent[] }>(
         "calendarRequestAccess",
+        { days },
       );
-      set({
-        calendarStatus: res?.status || "unavailable",
-        calendarEvents: Array.isArray(res?.events) ? res.events : [],
-      });
+      if (get().calendarEnabled && get().calendarLookaheadDays === days) {
+        set({
+          calendarStatus: res?.status || "unavailable",
+          calendarEvents: Array.isArray(res?.events) ? res.events : [],
+        });
+      }
     } catch (err) {
       get().setError(err);
+    }
+  },
+
+  setCalendarLookaheadDays: async (days) => {
+    const normalized = normalizeCalendarLookaheadDays(days);
+    preferences.set("calendarLookaheadDays", String(normalized));
+    set({ calendarLookaheadDays: normalized });
+    if (get().calendarEnabled) {
+      await get().refreshCalendar();
     }
   },
 

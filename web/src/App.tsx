@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Upload } from "lucide-react";
 import { bridge } from "@/bridge/client";
+import { UI_ZOOM_STEP } from "@/bridge/preferences";
 import { fadeSlideUp, quick } from "@/design/motion";
 import { HomeView } from "@/features/home/HomeView";
 import { WalkthroughModal } from "@/features/onboarding/WalkthroughModal";
@@ -58,6 +59,24 @@ export function App() {
       const state = useTalaStore.getState();
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+
+      if (mod && !e.altKey) {
+        if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") {
+          e.preventDefault();
+          state.adjustUiZoom(UI_ZOOM_STEP);
+          return;
+        }
+        if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") {
+          e.preventDefault();
+          state.adjustUiZoom(-UI_ZOOM_STEP);
+          return;
+        }
+        if ((e.key === "0" || e.code === "Numpad0") && !e.shiftKey) {
+          e.preventDefault();
+          state.resetUiZoom();
+          return;
+        }
+      }
 
       if (mod && key === "k") {
         e.preventDefault();

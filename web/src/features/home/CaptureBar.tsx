@@ -1,11 +1,18 @@
 import { Link2, Loader2, Mic, SquarePen, Upload } from "lucide-react";
 import { bridge } from "@/bridge/client";
+import { isModelChecking, resolveActiveWhisperModelId } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
 import { AudioModelPopover } from "./AudioModelPopover";
 
 export function CaptureBar() {
+  const hydrated = useTalaStore((s) => s.hydrated);
   const liveActive = useTalaStore((s) => s.live.active);
-  const modelState = useTalaStore((s) => s.model.state);
+  const model = useTalaStore((s) => s.model);
+  const modelCatalog = useTalaStore((s) => s.modelCatalog);
+  const modelInventory = useTalaStore((s) => s.modelInventory);
+  const defaultModelId = useTalaStore((s) => s.defaultModelId);
+  const settingsDefaultModel = useTalaStore((s) => s.settings.defaultModel);
+  const recordingModelChoice = useTalaStore((s) => s.recordingModelChoice);
   const showUrlInput = useTalaStore((s) => s.showUrlInput);
   const urlDraft = useTalaStore((s) => s.urlDraft);
   const urlFetching = useTalaStore((s) => s.urlFetching);
@@ -16,27 +23,32 @@ export function CaptureBar() {
   const fetchUrlMeta = useTalaStore((s) => s.fetchUrlMeta);
   const openSettings = useTalaStore((s) => s.openSettings);
 
-  const modelReady = modelState === "ready";
+  const checking = !hydrated || isModelChecking(model, modelInventory);
+  const activeModelId = resolveActiveWhisperModelId({
+    choice: recordingModelChoice,
+    model,
+    settingsDefault: settingsDefaultModel,
+    defaultModelId,
+    catalog: modelCatalog,
+    inventory: modelInventory,
+  });
+  const modelReady = Boolean(activeModelId);
   const recordDisabled = liveActive || !modelReady;
-  const needsModelSetup =
-    !liveActive &&
-    modelState !== "ready" &&
-    modelState !== "checking" &&
-    modelState !== "loading";
+  const needsModelSetup = !liveActive && !checking && !modelReady;
 
   const statusColor = liveActive
     ? "var(--danger)"
-    : modelState === "ready"
+    : modelReady
       ? "var(--success)"
-      : modelState === "checking" || modelState === "loading"
+      : checking
         ? "var(--warning)"
         : "var(--danger)";
 
   const statusLabel = liveActive
     ? "Recording"
-    : modelState === "ready"
+    : modelReady
       ? "Ready"
-      : modelState === "checking" || modelState === "loading"
+      : checking
         ? "Checking"
         : "Model needed";
 
@@ -55,7 +67,9 @@ export function CaptureBar() {
         <button
           type="button"
           disabled={recordDisabled}
-          onClick={() => void startRecording({ meeting: false })}
+          onClick={() =>
+            void startRecording({ meeting: false, modelId: activeModelId || undefined })
+          }
           title={
             liveActive
               ? "Recording already active"

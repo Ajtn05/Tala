@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Film, KeyRound, Link2, Loader2, X } from "lucide-react";
 import { useTalaStore } from "@/store/useTalaStore";
 import { formatDuration } from "@/lib/format";
+import { getReadyWhisperModels } from "@/lib/models";
 import { springSheet } from "@/design/motion";
 
 function fileBaseName(filePath: string): string {
@@ -46,9 +47,8 @@ export function SmartImportCard() {
   const visible = showUrlSection || importFiles.length > 0;
 
   const readyModels = useMemo(() => {
-    const states = modelInventory.states || {};
-    return modelCatalog.filter((spec) => states[spec.id]?.state === "ready");
-  }, [modelCatalog, modelInventory.states]);
+    return getReadyWhisperModels(modelCatalog, modelInventory);
+  }, [modelCatalog, modelInventory]);
 
   const effectiveModelId =
     importModelChoice || settingsDefaultModel || defaultModelId || "";

@@ -75,11 +75,11 @@ func TestEnsureWithoutDownloadPreservesAllFiles(t *testing.T) {
 func TestSettingsSurviveNewManager(t *testing.T) {
 	t.Setenv("TALA_DATA_DIR", t.TempDir())
 	m := Manager{}
-	if got := m.Settings(); got.MenuBarIcon || got.Language != "taglish" || got.DefaultID() != "large-v3-turbo-q5" {
+	if got := m.Settings(); got.MenuBarIcon || got.Language != "auto" || got.DefaultID() != "large-v3-turbo-q5" {
 		t.Fatalf("unexpected defaults: %+v, model %s", got, got.DefaultID())
 	}
 	want := Settings{
-		DefaultModel: FullTurboID, ModelPath: "/original/model.bin", ModelDir: "/models", Language: "auto", Prompt: "Taglish", MenuBarIcon: true,
+		DefaultModel: FullTurboID, ModelPath: "/original/model.bin", ModelDir: "/models", Language: "taglish", Prompt: "Taglish", MenuBarIcon: true,
 		CustomTemplates:  []MeetingTemplate{{ID: "team", Name: "Team notes", Description: "Weekly updates", Style: "topic-document-v2", Prompt: "Capture updates."}},
 		SkipCloudConfirm: true, AudioDevice: "Built-in Microphone", RetainLiveAudio: true,
 	}
@@ -88,6 +88,22 @@ func TestSettingsSurviveNewManager(t *testing.T) {
 	}
 	if got := (Manager{}).Settings(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
+	}
+}
+func TestEffectiveIDFallsBackToInstalledModelWhenDefaultUnset(t *testing.T) {
+	t.Setenv("TALA_MODEL_PATH", "")
+	m := Manager{Home: t.TempDir(), Exe: "/nonexistent", WorkingDir: t.TempDir()}
+	statuses := map[string]Status{
+		FullTurboID: {ID: FullTurboID, Path: "/models/ggml-large-v3-turbo.bin", State: "reused"},
+	}
+	if got := m.EffectiveID(Settings{}, statuses); got != FullTurboID {
+		t.Fatalf("EffectiveID without default = %q, want %q", got, FullTurboID)
+	}
+	if got := m.EffectiveID(Settings{DefaultModel: RecommendedID}, statuses); got != RecommendedID {
+		t.Fatalf("EffectiveID with explicit default = %q, want %q", got, RecommendedID)
+	}
+	if got := m.EffectiveID(Settings{}, map[string]Status{}); got != DefaultID {
+		t.Fatalf("EffectiveID with no installed models = %q, want %q", got, DefaultID)
 	}
 }
 func TestLinuxXDGPaths(t *testing.T) {

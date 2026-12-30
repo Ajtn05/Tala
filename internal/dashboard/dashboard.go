@@ -74,6 +74,39 @@ func dashboardHTMLFromFS(readFile func(string) ([]byte, error)) string {
 	return `<!doctype html><html lang="en"><body style="font-family:-apple-system,sans-serif;padding:32px"><h2>Tala UI bundle missing</h2><p>Run <code>make web-build</code> before building Tala.</p></body></html>`
 }
 
+const (
+	defaultCalendarLookaheadDays = 1
+	maxCalendarLookaheadDays     = 30
+)
+
+func clampCalendarLookaheadDays(days int) int {
+	if days < 1 {
+		return defaultCalendarLookaheadDays
+	}
+	if days > maxCalendarLookaheadDays {
+		return maxCalendarLookaheadDays
+	}
+	return days
+}
+
+func decodeCalendarLookaheadDays(raw json.RawMessage) (int, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return defaultCalendarLookaheadDays, nil
+	}
+	var direct int
+	if err := json.Unmarshal(raw, &direct); err == nil {
+		return clampCalendarLookaheadDays(direct), nil
+	}
+	var payload struct {
+		Days int `json:"days"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return 0, err
+	}
+	return clampCalendarLookaheadDays(payload.Days), nil
+}
+
 func decodeCalendarJSON(raw string, fallback any) (any, error) {
 	if strings.TrimSpace(raw) == "" {
 		return fallback, nil
@@ -302,14 +335,22 @@ func (h *Host) dispatch(r request) (any, error) {
 		defer C.free(unsafe.Pointer(raw))
 		return decodeCalendarJSON(C.GoString(raw), map[string]any{"status": "notDetermined"})
 	case "calendarRequestAccess":
-		raw := C.calendarRequestAccessJSON()
+		days, err := decodeCalendarLookaheadDays(r.Data)
+		if err != nil {
+			return nil, err
+		}
+		raw := C.calendarRequestAccessJSON(C.int(days))
 		if raw == nil {
 			return map[string]any{"status": "notDetermined", "events": []any{}}, nil
 		}
 		defer C.free(unsafe.Pointer(raw))
 		return decodeCalendarJSON(C.GoString(raw), map[string]any{"status": "notDetermined", "events": []any{}})
 	case "calendarUpcoming":
-		raw := C.calendarUpcomingJSON()
+		days, err := decodeCalendarLookaheadDays(r.Data)
+		if err != nil {
+			return nil, err
+		}
+		raw := C.calendarUpcomingJSON(C.int(days))
 		if raw == nil {
 			return []any{}, nil
 		}
@@ -382,11 +423,22 @@ func (h *Host) dispatch(r request) (any, error) {
 		}
 		return c.GenerateMeetingSummary(d)
 	case "meetingProvider":
-		var d struct{ Provider, Model, Key, Account string }
+		var d app.MeetingProviderConfig
 		if err := decode(r.Data, &d); err != nil {
 			return nil, errors.New("invalid meeting provider settings")
 		}
-		return c.ConfigureMeetingProvider(d.Provider, d.Model, d.Key, d.Account)
+		return c.ConfigureMeetingProviderOptions(d)
+	case "antigravityAccount":
+		var d struct{ Operation string }
+		if err := decode(r.Data, &d); err != nil {
+			return nil, err
+		}
+		return c.ChangeAntigravityAccount(d.Operation)
+	case "cancelAntigravityConnection":
+		c.CancelAntigravityConnection()
+		return nil, nil
+	case "openAntigravityDocs":
+		return nil, openSignIn("https://antigravity.google/docs/getting-started", "other")
 	case "meetingPrompts":
 		var prompts models.MeetingPrompts
 		if err := decode(r.Data, &prompts); err != nil {
@@ -569,6 +621,32 @@ func (h *Host) dispatch(r request) (any, error) {
 			return nil, e
 		}
 		return nil, openSignIn(d.URL, d.Browser)
+	case "openSystemSettings":
+		var pane string
+		if e := decode(r.Data, &pane); e != nil {
+			return nil, e
+		}
+		return nil, openSystemSettings(pane)
+	case "copyText":
+		var d struct {
+			Text  string `json:"text"`
+			Toast string `json:"toast"`
+		}
+		if e := decode(r.Data, &d); e != nil {
+			return nil, e
+		}
+		if strings.TrimSpace(d.Text) == "" {
+			return nil, errors.New("nothing to copy")
+		}
+		toast := strings.TrimSpace(d.Toast)
+		if toast == "" {
+			toast = "Copied to clipboard"
+		}
+		p, t := str(d.Text), str(toast)
+		defer C.free(unsafe.Pointer(p))
+		defer C.free(unsafe.Pointer(t))
+		C.dashboardCopyWithToast(p, t)
+		return nil, nil
 	case "pickFiles":
 		C.dashboardPickFiles(0)
 		return nil, nil

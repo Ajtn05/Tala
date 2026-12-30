@@ -89,9 +89,12 @@ export interface ModelDownload {
   total?: number;
 }
 
+export type ReasoningLevel = "" | "off" | "low" | "medium" | "high" | "xhigh";
+
 export interface ModelInventory {
   busy?: boolean;
   download?: ModelDownload | null;
+  statuses?: Record<string, ModelStatus>;
   states?: Record<string, ModelStatus>;
 }
 
@@ -130,6 +133,9 @@ export interface Settings {
   meetingProvider?: string;
   meetingModel?: string;
   meetingAccount?: string;
+  meetingReasoning?: ReasoningLevel;
+  meetingBaseUrl?: string;
+  meetingProviderLabel?: string;
   meetingPrompts?: MeetingPrompts;
   customTemplates?: MeetingTemplate[];
   skipCloudConfirm?: boolean;
@@ -221,14 +227,34 @@ export interface MeetingSummaryState {
   modelId?: string;
   account?: string;
   accountLabel?: string;
+  reasoning?: ReasoningLevel;
   usageLimited?: boolean;
 }
 
 export interface MeetingProviderInfo {
   id: string;
   name: string;
+  category?: "plan" | "api";
   defaultModel: string;
+  description?: string;
+  supportsBaseUrl?: boolean;
   hasKey: boolean;
+}
+
+export interface AntigravityModel {
+  id: string;
+  name: string;
+  variants?: Record<string, string>;
+  supportsEffort?: boolean;
+}
+
+export interface AntigravityStatus {
+  installed: boolean;
+  binaryPath?: string;
+  signedIn: boolean;
+  account?: string;
+  models?: AntigravityModel[];
+  error?: string;
 }
 
 export interface ChatGPTModel {
@@ -248,8 +274,12 @@ export interface MeetingProvidersState {
   provider?: string;
   model?: string;
   account?: string;
+  reasoning?: ReasoningLevel;
+  baseUrl?: string;
+  label?: string;
   providers?: MeetingProviderInfo[];
   chatGPTAccounts?: ChatGPTAccount[];
+  antigravity?: AntigravityStatus;
   selected?: string;
   welcome?: boolean;
   notice?: string;
@@ -261,10 +291,19 @@ export interface AskMeetingRecipe {
   description: string;
 }
 
+export interface AskChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  error?: string;
+  busy?: boolean;
+}
+
 export interface MeetingAskState {
   busy: boolean;
   text: string;
   error: string;
+  messages?: AskChatMessage[];
 }
 
 export interface ToolCheck {

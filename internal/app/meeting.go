@@ -29,6 +29,7 @@ type meetingSummaryState struct {
 	ProviderName string `json:"providerName,omitempty"`
 	Account      string `json:"account,omitempty"`
 	AccountLabel string `json:"accountLabel,omitempty"`
+	Reasoning    string `json:"reasoning,omitempty"`
 	UsageLimited bool   `json:"usageLimited,omitempty"`
 }
 
@@ -40,13 +41,34 @@ func (c *Controller) meetingSummaryLocked() (state meetingSummaryState) {
 		state.UsageLimited = c.chatGPTLimited[account.ID]
 		state.Available = c.chatGPT != nil
 		state.Ready = c.chatGPTDone == nil && account.Authorized && account.hasModel(c.meetingTarget.Model) && !state.UsageLimited
-		state.ModelID, state.Provider, state.ProviderName = c.meetingTarget.Model, chatGPTMeetingProvider, "ChatGPT"
+		state.ModelID, state.Provider, state.ProviderName = c.meetingTarget.Model, chatGPTMeetingProvider, "ChatGPT plan"
 		state.Account, state.AccountLabel = c.meetingTarget.Account, account.Label
+		state.Reasoning = c.meetingTarget.Reasoning
+		return state
+	}
+	if c.meetingTarget.Provider == antigravityMeetingProvider {
+		status := c.antigravityState
+		if c.antigravity != nil {
+			status = c.antigravity.snapshot()
+		}
+		state.Available = c.antigravity != nil
+		state.Ready = c.antigravityDone == nil && status.Installed && status.SignedIn && c.antigravity != nil && c.antigravity.hasModel(c.meetingTarget.Model)
+		state.ModelID, state.Provider, state.ProviderName = c.meetingTarget.Model, antigravityMeetingProvider, "Google Antigravity"
+		state.AccountLabel = status.Account
+		state.Reasoning = c.meetingTarget.Reasoning
+		return state
+	}
+	if c.meetingTarget.Provider == "custom" {
+		state.Available = c.meetingKeys != nil
+		state.Ready = state.Available && c.meetingTarget.BaseURL != "" && c.meetingTarget.Model != "" && (c.meetingKeyReady["custom"] || isLocalhostBaseURL(c.meetingTarget.BaseURL))
+		state.ModelID, state.Provider, state.ProviderName = c.meetingTarget.Model, "custom", customDisplayName(c.meetingTarget)
+		state.Reasoning = c.meetingTarget.Reasoning
 		return state
 	}
 	if provider, ok := lookupMeetingProvider(c.meetingTarget.Provider); ok {
 		state.Available, state.Ready = c.meetingKeys != nil, c.meetingKeyReady[provider.ID]
 		state.ModelID, state.Provider, state.ProviderName = c.meetingTarget.Model, provider.ID, provider.Name
+		state.Reasoning = c.meetingTarget.Reasoning
 		return state
 	}
 	state.Available = !c.headless && cleanupExecutable(c.Models.Exe) != ""
@@ -179,10 +201,16 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 			return nil, errChatGPTLimit
 		}
 		if target.Provider == chatGPTMeetingProvider {
-			return nil, errors.New("choose a connected ChatGPT account and model in Meeting notes settings")
+			return nil, errors.New("choose a connected ChatGPT account and model in AI Notes settings")
+		}
+		if target.Provider == antigravityMeetingProvider {
+			return nil, errors.New("connect Google Antigravity and choose a model in AI Notes settings")
+		}
+		if target.Provider == "custom" {
+			return nil, errors.New("configure your custom API base URL, model, and key in AI Notes settings")
 		}
 		if target.Provider != "" {
-			return nil, errors.New("save the provider’s API key in Meeting notes settings")
+			return nil, errors.New("save the provider’s API key in AI Notes settings")
 		}
 		return nil, errors.New("download Qwen3.5 4B Q4 in Settings before generating meeting notes")
 	}
@@ -248,6 +276,20 @@ func (c *Controller) GenerateMeetingSummary(request MeetingSummaryRequest) (*ses
 		var complete meetingCompletion
 		if target.Provider == chatGPTMeetingProvider {
 			complete = strictMeetingCompletion(c.chatGPT.complete(meetingCloudClient, target))
+		} else if target.Provider == antigravityMeetingProvider {
+			complete = strictMeetingCompletion(c.antigravity.complete(target))
+		} else if target.Provider == "custom" {
+			var key string
+			if c.meetingKeyReady["custom"] {
+				var keyErr error
+				key, keyErr = c.meetingKeys.Load("custom")
+				if keyErr != nil {
+					return nil, keyErr
+				}
+			} else if !isLocalhostBaseURL(target.BaseURL) {
+				return nil, errors.New("save the provider’s API key in AI Notes settings")
+			}
+			complete = cloudMeetingCompletion(meetingCloudClient, target, key)
 		} else if target.Provider != "" {
 			key, keyErr := c.meetingKeys.Load(target.Provider)
 			if keyErr != nil {
@@ -398,7 +440,7 @@ type meetingBudget struct {
 
 func meetingBudgetFor(provider string) meetingBudget {
 	switch provider {
-	case "gemini", "openai", "anthropic", chatGPTMeetingProvider:
+	case "gemini", "openai", "anthropic", chatGPTMeetingProvider, antigravityMeetingProvider, "custom":
 		return meetingBudget{chunkBytes: 64 * 1024, mergeBytes: 96 * 1024, noteBytes: 16 * 1024}
 	default:
 		return meetingBudget{chunkBytes: meetingChunkBytes, mergeBytes: 13 * 1024, noteBytes: 4000}

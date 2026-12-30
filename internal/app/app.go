@@ -114,11 +114,15 @@ type Controller struct {
 	meetingTarget   meetingTarget
 	meetingKeys     meetingKeyStore
 	meetingKeyReady map[string]bool
-	chatGPT         *chatGPTPlan
-	chatGPTAccounts []chatGPTAccount
-	chatGPTLimited  map[string]bool
-	chatGPTCancel   context.CancelFunc
-	chatGPTDone     chan struct{}
+	chatGPT           *chatGPTPlan
+	chatGPTAccounts   []chatGPTAccount
+	chatGPTLimited    map[string]bool
+	chatGPTCancel     context.CancelFunc
+	chatGPTDone       chan struct{}
+	antigravity       *antigravityPlan
+	antigravityState  antigravityStatus
+	antigravityCancel context.CancelFunc
+	antigravityDone   chan struct{}
 }
 
 func New(output string) (*Controller, error) { return newController(output, models.Default()) }
@@ -1195,6 +1199,7 @@ func (c *Controller) Close() {
 	done := c.liveDone
 	summaryDone := c.summaryDone
 	chatGPTDone := c.chatGPTDone
+	antigravityDone := c.antigravityDone
 	c.mu.Unlock()
 	if done != nil {
 		<-done
@@ -1204,6 +1209,9 @@ func (c *Controller) Close() {
 	}
 	if chatGPTDone != nil {
 		<-chatGPTDone
+	}
+	if antigravityDone != nil {
+		<-antigravityDone
 	}
 	<-c.workerDone
 	c.engineMu.Lock()

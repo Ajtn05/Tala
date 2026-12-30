@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,38 @@ func TestLocalReviewRequiresInstalledModel(t *testing.T) {
 	}
 	if settings := c.Models.Settings(); !settings.LiveReview || settings.ReviewModelID("large-v3") != "small-q5" {
 		t.Fatalf("live review model was not saved: %+v", settings)
+	}
+}
+
+func TestCorrectSegmentEmitsLowercaseJSONKeys(t *testing.T) {
+	c := controller(t)
+	c.Events = make(chan Event, 8)
+	entry, err := c.Store.Create("live", "Correction JSON", "Microphone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seg, err := c.Store.Append(entry.ID, session.Segment{Text: "hello world", Start: 0, End: 1, Source: "Microphone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := "hello Tala"
+	if err := c.CorrectSegment(entry.ID, seg.ID, &updated); err != nil {
+		t.Fatal(err)
+	}
+	event := <-c.Events
+	if event.Type != "correction" {
+		t.Fatalf("expected correction event, got %q", event.Type)
+	}
+	raw, err := json.Marshal(event.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["id"] != entry.ID || payload["segment"] != seg.ID || payload["text"] != updated {
+		t.Fatalf("unexpected correction event JSON: %s", raw)
 	}
 }
 

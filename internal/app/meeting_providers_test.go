@@ -415,3 +415,201 @@ func TestGeminiSavesNotesFromLongTranscriptAndReportsIncompleteResponse(t *testi
 		t.Fatalf("incomplete response replaced the previous notes or was retried: %v, %d requests", err, calls)
 	}
 }
+
+func TestReasoningLevelsAndChatGPTReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		provider  string
+		model     string
+		reasoning string
+		wantBody  string
+		absent    string
+		output    string
+	}{
+		{
+			name:      "openai high",
+			provider:  "openai",
+			model:     "gpt-5.4-mini",
+			reasoning: "high",
+			wantBody:  `"reasoning_effort":"high"`,
+			output:    chatMeetingTestEvent(`{"overview":"ok"}`, "stop"),
+		},
+		{
+			name:      "openai off maps to none",
+			provider:  "openai",
+			model:     "gpt-5.4-mini",
+			reasoning: "off",
+			wantBody:  `"reasoning_effort":"none"`,
+			output:    chatMeetingTestEvent(`{"overview":"ok"}`, "stop"),
+		},
+		{
+			name:      "gemini 3+ medium uses thinkingLevel",
+			provider:  "gemini",
+			model:     "gemini-3.8-flash",
+			reasoning: "medium",
+			wantBody:  `"thinkingLevel":"MEDIUM"`,
+			absent:    `"thinkingBudget"`,
+			output:    geminiMeetingTestEvent(`{"overview":"ok"}`, "STOP"),
+		},
+		{
+			name:      "gemini 2.5 high uses thinkingBudget",
+			provider:  "gemini",
+			model:     "gemini-2.5-flash",
+			reasoning: "high",
+			wantBody:  `"thinkingBudget":16384`,
+			absent:    `"thinkingLevel"`,
+			output:    geminiMeetingTestEvent(`{"overview":"ok"}`, "STOP"),
+		},
+		{
+			name:      "gemini 2.5 off uses budget 0",
+			provider:  "gemini",
+			model:     "gemini-2.5-flash",
+			reasoning: "off",
+			wantBody:  `"thinkingBudget":0`,
+			output:    geminiMeetingTestEvent(`{"overview":"ok"}`, "STOP"),
+		},
+		{
+			name:      "anthropic xhigh maps to max",
+			provider:  "anthropic",
+			model:     "claude-sonnet-5-5",
+			reasoning: "xhigh",
+			wantBody:  `"effort":"max"`,
+			output: claudeMeetingTestDelta("text_delta", `{"overview":"ok"}`) +
+				"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+		},
+		{
+			name:      "anthropic off omits effort",
+			provider:  "anthropic",
+			model:     "claude-sonnet-5-5",
+			reasoning: "off",
+			absent:    `"effort"`,
+			output: claudeMeetingTestDelta("text_delta", `{"overview":"ok"}`) +
+				"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: meetingTestTransport(func(r *http.Request) (*http.Response, error) {
+				b, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := string(b)
+				if tc.wantBody != "" && !strings.Contains(body, tc.wantBody) {
+					t.Errorf("request body missing %s: %s", tc.wantBody, body)
+				}
+				if tc.absent != "" && strings.Contains(body, tc.absent) {
+					t.Errorf("request body unexpectedly included %s: %s", tc.absent, body)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.output))}, nil
+			})}
+			complete := cloudMeetingCompletion(client, meetingTarget{Provider: tc.provider, Model: tc.model, Reasoning: tc.reasoning}, "custom-unrecognized-token-123")
+			if _, err := complete(context.Background(), "notes", "sys", "src", meetingDigestSchema(), nil); err != nil {
+				t.Fatalf("completion failed: %v", err)
+			}
+		})
+	}
+
+	t.Run("chatgpt reasoning effort", func(t *testing.T) {
+		plan := loadChatGPTPlan(testMeetingKeys{}, t.TempDir())
+		plan.state.Profiles = []chatGPTProfile{{ClientID: "oaiapp_test", Tokens: chatGPTTokens{AccessToken: "tok", Scope: chatGPTPlanScope, Expiry: time.Now().Add(time.Hour)}}}
+		client := &http.Client{Transport: meetingTestTransport(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(b), `"reasoning":{"effort":"high"}`) {
+				t.Errorf("missing reasoning effort in ChatGPT request: %s", b)
+			}
+			body := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"{}\"}\n\ndata: {\"type\":\"response.completed\"}\n\n"
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		complete := plan.complete(client, meetingTarget{Account: "oaiapp_test", Model: "gpt-5.4-mini", Reasoning: "high"})
+		if _, err := complete(context.Background(), "notes", "sys", "src", meetingDigestSchema(), nil); err != nil {
+			t.Fatalf("chatgpt completion failed: %v", err)
+		}
+	})
+}
+
+func TestCustomProviderValidationUnrecognizedKeysAndSettingsPreservation(t *testing.T) {
+	t.Setenv("TALA_DATA_DIR", t.TempDir())
+	c, _ := meetingController(t)
+	c.meetingKeys = testMeetingKeys{}
+	c.meetingKeyReady = map[string]bool{}
+
+	for _, badURL := range []string{
+		"",
+		"http://example.com/v1",
+		"https://user:pass@example.com/v1",
+		"https://example.com/v1?key=1",
+		"ftp://example.com/v1",
+	} {
+		if _, err := c.ConfigureMeetingProviderOptions(MeetingProviderConfig{
+			Provider: "custom",
+			BaseURL:  badURL,
+			Model:    "openai/gpt-5.4-mini",
+			Key:      "any-format-key",
+		}); err == nil {
+			t.Errorf("expected bad URL %q to be rejected", badURL)
+		}
+	}
+
+	if _, err := c.ConfigureMeetingProviderOptions(MeetingProviderConfig{
+		Provider: "custom",
+		BaseURL:  "http://localhost:11434/v1",
+		Model:    "llama3.3",
+		Label:    "Local Ollama",
+	}); err != nil {
+		t.Fatalf("localhost custom provider without key should be allowed: %v", err)
+	}
+	if !c.meetingSummaryLocked().Ready || c.meetingSummaryLocked().ProviderName != "Local Ollama" {
+		t.Fatalf("unexpected localhost summary state: %+v", c.meetingSummaryLocked())
+	}
+
+	longKey := "custom-prefix-" + strings.Repeat("A", 3500)
+	res, err := c.ConfigureMeetingProviderOptions(MeetingProviderConfig{
+		Provider:  "custom",
+		BaseURL:   "https://openrouter.ai/api/v1/",
+		Model:     "openai/gpt-5.4-mini",
+		Key:       longKey,
+		Reasoning: "high",
+		Label:     "OpenRouter",
+	})
+	if err != nil {
+		t.Fatalf("custom OpenRouter config failed: %v", err)
+	}
+	encoded, _ := json.Marshal(res)
+	disk, _ := os.ReadFile(c.Models.ConfigPath())
+	if strings.Contains(string(encoded), longKey) || strings.Contains(string(disk), longKey) {
+		t.Fatal("custom API key leaked into response or settings.json")
+	}
+
+	// Recognition save must preserve reasoning, baseURL, and label.
+	if err := c.Configure(models.Settings{Language: "en", Prompt: "Tala"}); err != nil {
+		t.Fatal(err)
+	}
+	saved := c.Models.Settings()
+	if saved.MeetingReasoning != "high" || saved.MeetingBaseURL != "https://openrouter.ai/api/v1" || saved.MeetingProviderLabel != "OpenRouter" || saved.MeetingModel != "openai/gpt-5.4-mini" {
+		t.Fatalf("Configure lost custom provider fields: %+v", saved)
+	}
+
+	// Verify custom completion hits /chat/completions and omits Authorization when key is empty.
+	called := false
+	client := &http.Client{Transport: meetingTestTransport(func(r *http.Request) (*http.Response, error) {
+		called = true
+		if r.URL.String() != "http://127.0.0.1:11434/v1/chat/completions" {
+			t.Errorf("unexpected custom endpoint: %s", r.URL)
+		}
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected Authorization header on keyless localhost request")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(chatMeetingTestEvent(`{"overview":"ok"}`, "stop")))}, nil
+	})}
+	complete := cloudMeetingCompletion(client, meetingTarget{Provider: "custom", BaseURL: "http://127.0.0.1:11434/v1", Model: "llama3.3"}, "")
+	if _, err := complete(context.Background(), "notes", "sys", "src", meetingDigestSchema(), nil); err != nil || !called {
+		t.Fatalf("localhost custom completion failed: called=%v err=%v", called, err)
+	}
+
+	if _, err := c.RemoveMeetingProviderKey("custom"); err != nil {
+		t.Fatalf("failed to remove custom API key: %v", err)
+	}
+	if _, err := c.RemoveMeetingProviderKey(antigravityMeetingProvider); err == nil {
+		t.Fatal("should not allow removing API key for antigravity")
+	}
+}

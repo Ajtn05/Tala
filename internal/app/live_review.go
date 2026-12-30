@@ -349,8 +349,9 @@ func (c *Controller) CorrectSegment(id, segment string, text *string) error {
 	err := c.Store.Correct(id, segment, text)
 	if err == nil {
 		c.Emit("correction", struct {
-			ID, Segment string
-			Text        *string
+			ID      string  `json:"id"`
+			Segment string  `json:"segment"`
+			Text    *string `json:"text"`
 		}{id, segment, text})
 		c.emitCurrentMeeting(id)
 	}

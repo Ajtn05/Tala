@@ -6,11 +6,12 @@ import type { ModelStatus } from "@/bridge/types";
 import { easeMac } from "@/design/motion";
 import { RingProgress, SegmentedControl, Switch } from "@/design/primitives";
 import { formatBytes } from "@/lib/format";
+import { getModelStatuses, isModelReady } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
 
 const LANGUAGE_OPTIONS = [
-  { value: "taglish", label: "Taglish" },
   { value: "auto", label: "Auto" },
+  { value: "taglish", label: "Taglish" },
   { value: "en", label: "English" },
   { value: "tl", label: "Filipino" },
 ];
@@ -32,7 +33,7 @@ export function ModelsTab() {
   const [savingPref, setSavingPref] = useState(false);
   const [savingFiles, setSavingFiles] = useState(false);
 
-  const [language, setLanguage] = useState(settings.language || "taglish");
+  const [language, setLanguage] = useState(settings.language || "auto");
   const [prompt, setPrompt] = useState(settings.prompt || "");
   const [skipQuietImports, setSkipQuietImports] = useState(
     Boolean(settings.skipQuietImports),
@@ -53,7 +54,7 @@ export function ModelsTab() {
   }, [settings.modelPath, settings.modelDir]);
 
   useEffect(() => {
-    setLanguage(settings.language || "taglish");
+    setLanguage(settings.language || "auto");
     setPrompt(settings.prompt || "");
     setSkipQuietImports(Boolean(settings.skipQuietImports));
   }, [settings.language, settings.prompt, settings.skipQuietImports]);
@@ -81,8 +82,9 @@ export function ModelsTab() {
     });
   }, [modelDir, pushToast, setError]);
 
+  const statuses = getModelStatuses(modelInventory);
   const getStatus = (id: string): ModelStatus =>
-    modelInventory.states?.[id] ?? { path: "", state: "missing", detail: "" };
+    statuses[id] ?? { path: "", state: "missing", detail: "" };
 
   const preferredId = settings.defaultModel || defaultModelId;
   const busy = Boolean(modelInventory.busy);
@@ -126,20 +128,27 @@ export function ModelsTab() {
   };
 
   const handleSaveModelFiles = async () => {
+    const trimmedPath = modelPath.trim();
+    const trimmedDir = modelDir.trim();
+    const pathsUnchanged =
+      trimmedPath === (settings.modelPath || "") &&
+      trimmedDir === (settings.modelDir || "");
     setSavingFiles(true);
     try {
       await bridge.rpc("modelFileSettings", {
-        modelPath: modelPath.trim(),
-        modelDir: modelDir.trim(),
+        modelPath: trimmedPath,
+        modelDir: trimmedDir,
       });
       useTalaStore.setState((s) => ({
         settings: {
           ...s.settings,
-          modelPath: modelPath.trim(),
-          modelDir: modelDir.trim(),
+          modelPath: trimmedPath,
+          modelDir: trimmedDir,
         },
       }));
-      bridge.fire("verifyModel");
+      if (pathsUnchanged) {
+        bridge.fire("verifyModel");
+      }
       pushToast("Verifying model file…");
     } catch (err) {
       setError(err);
@@ -176,7 +185,7 @@ export function ModelsTab() {
     liveReviewModel === cleanupModel?.id
       ? cleanupModel
       : modelCatalog.find((m) => m.id === liveReviewModel);
-  const reviewInstalled = !liveReviewModel || Boolean(getStatus(liveReviewModel).path);
+  const reviewInstalled = !liveReviewModel || isModelReady(getStatus(liveReviewModel));
 
   const handleSaveReview = async () => {
     setSavingReview(true);
@@ -201,7 +210,7 @@ export function ModelsTab() {
   };
 
   const recognitionDirty =
-    language !== (settings.language || "taglish") ||
+    language !== (settings.language || "auto") ||
     prompt !== (settings.prompt || "") ||
     skipQuietImports !== Boolean(settings.skipQuietImports);
 
@@ -228,9 +237,9 @@ export function ModelsTab() {
         <div className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] divide-y divide-[var(--line)]">
           {modelCatalog.map((m) => {
             const status = getStatus(m.id);
-            const installed = Boolean(status.path);
+            const installed = isModelReady(status);
             const isDefault = m.id === preferredId;
-            const activeDownload = transfer?.id === m.id;
+            const activeDownload = Boolean(transfer?.id) && transfer?.id === m.id;
             const progress =
               activeDownload && m.bytes > 0 ? (transfer?.bytes ?? 0) / m.bytes : 0;
             const hasChecksumErr =

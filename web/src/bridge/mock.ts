@@ -121,6 +121,15 @@ export function createMockHandler(
     },
   ];
 
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const dayOffsetIso = (daysAhead: number, hour: number) => {
+    const d = new Date(startOfToday);
+    d.setDate(d.getDate() + daysAhead);
+    d.setHours(hour, 0, 0, 0);
+    return d.toISOString();
+  };
+
   const calendarEvents: CalendarEvent[] = [
     {
       id: "cal-1",
@@ -138,7 +147,41 @@ export function createMockHandler(
       attendees: ["Sofia"],
       calendarColor: "#244DD5",
     },
+    {
+      id: "cal-3",
+      title: "Quarterly Roadmap Review",
+      start: dayOffsetIso(2, 10),
+      end: dayOffsetIso(2, 11),
+      attendees: ["Maya", "Paolo"],
+      calendarColor: "#7546B1",
+    },
+    {
+      id: "cal-4",
+      title: "Design System Retrospective",
+      start: dayOffsetIso(10, 14),
+      end: dayOffsetIso(10, 15),
+      attendees: ["Aldrin", "Sofia"],
+      calendarColor: "#A04720",
+    },
   ];
+
+  const upcomingEventsFor = (data: unknown): CalendarEvent[] => {
+    const rawDays =
+      typeof data === "number"
+        ? data
+        : typeof data === "object" && data !== null && "days" in data
+          ? Number((data as { days?: unknown }).days)
+          : 1;
+    const days =
+      Number.isFinite(rawDays) && rawDays >= 1
+        ? Math.min(30, Math.floor(rawDays))
+        : 1;
+    const windowEnd = Math.max(
+      startOfToday.getTime() + days * 24 * 60 * 60 * 1000,
+      now + 2 * 60 * 60 * 1000,
+    );
+    return calendarEvents.filter((evt) => new Date(evt.start).getTime() < windowEnd);
+  };
 
   let liveActive = false;
   let liveSessionId = "";
@@ -150,8 +193,8 @@ export function createMockHandler(
       id: "large-v3-turbo-q5",
       managed: true,
       path: "/Users/demo/Library/Application Support/Tala/models/ggml-large-v3-turbo-q5_0.bin",
-      state: "ready",
-      detail: "Verified",
+      state: "reused",
+      detail: "Model verified and reused in place.",
     },
     modelCatalog: [
       {
@@ -185,14 +228,14 @@ export function createMockHandler(
     ],
     modelInventory: {
       busy: false,
-      download: null,
-      states: {
+      download: { id: "", bytes: 0 },
+      statuses: {
         "large-v3-turbo-q5": {
           id: "large-v3-turbo-q5",
           managed: true,
           path: "/mock/turbo-q5.bin",
-          state: "ready",
-          detail: "Ready",
+          state: "reused",
+          detail: "Model verified and reused in place.",
         },
       },
     },
@@ -204,7 +247,7 @@ export function createMockHandler(
       askModel: false,
       modelPath: "",
       modelDir: "",
-      language: "taglish",
+      language: "auto",
       prompt: "",
       menuBarIcon: true,
       meetingProvider: "gemini",
@@ -227,19 +270,89 @@ export function createMockHandler(
       ready: true,
       busy: false,
       provider: "gemini",
-      providerName: "Google Gemini",
+      providerName: "Google Gemini API",
       modelId: "gemini-3.8-flash",
+      reasoning: "",
     },
     meetingProviders: {
       provider: "gemini",
       model: "gemini-3.8-flash",
+      reasoning: "",
       providers: [
-        { id: "chatgpt", name: "ChatGPT plan", defaultModel: "", hasKey: false },
-        { id: "gemini", name: "Google Gemini", defaultModel: "gemini-3.8-flash", hasKey: true },
-        { id: "openai", name: "OpenAI", defaultModel: "gpt-5.4-mini", hasKey: false },
-        { id: "anthropic", name: "Anthropic Claude", defaultModel: "claude-haiku-5-5", hasKey: false },
+        {
+          id: "chatgpt",
+          name: "ChatGPT plan",
+          category: "plan",
+          defaultModel: "",
+          description: "Use an eligible ChatGPT Plus, Pro, or Business plan",
+          hasKey: false,
+        },
+        {
+          id: "antigravity",
+          name: "Google Antigravity",
+          category: "plan",
+          defaultModel: "",
+          description: "Use your Google account via the official Antigravity CLI (agy)",
+          hasKey: false,
+        },
+        {
+          id: "openai",
+          name: "OpenAI API",
+          category: "api",
+          defaultModel: "gpt-5.4-mini",
+          description: "Pay-as-you-go OpenAI Platform API key",
+          hasKey: false,
+        },
+        {
+          id: "gemini",
+          name: "Google Gemini API",
+          category: "api",
+          defaultModel: "gemini-3.8-flash",
+          description: "Google AI Studio / Gemini Developer API key",
+          hasKey: true,
+        },
+        {
+          id: "anthropic",
+          name: "Anthropic Claude API",
+          category: "api",
+          defaultModel: "claude-haiku-5-5",
+          description: "Anthropic Console API key",
+          hasKey: false,
+        },
+        {
+          id: "custom",
+          name: "Custom / Other API",
+          category: "api",
+          defaultModel: "",
+          description: "Any OpenAI-compatible provider or API key (OpenRouter, Groq, DeepSeek, local)",
+          supportsBaseUrl: true,
+          hasKey: false,
+        },
       ],
       chatGPTAccounts: [],
+      antigravity: {
+        installed: true,
+        binaryPath: "/Users/demo/.local/bin/agy",
+        signedIn: false,
+        models: [
+          {
+            id: "gemini-helium-high",
+            name: "Gemini Helium",
+            variants: {
+              low: "gemini-helium-low",
+              medium: "gemini-helium-medium",
+              high: "gemini-helium-high",
+              xhigh: "gemini-helium-xhigh",
+            },
+            supportsEffort: true,
+          },
+          {
+            id: "gemini-pro-orchestrator-neon",
+            name: "Orchestrator (Neon)",
+            supportsEffort: false,
+          },
+        ],
+      },
     },
     meetingPromptDefaults: {
       documentStyle: "topic-document-v2",
@@ -400,9 +513,9 @@ export function createMockHandler(
       case "calendarStatus":
         return { status: "authorized" };
       case "calendarRequestAccess":
-        return { status: "authorized", events: calendarEvents };
+        return { status: "authorized", events: upcomingEventsFor(data) };
       case "calendarUpcoming":
-        return calendarEvents;
+        return upcomingEventsFor(data);
       case "setGlobalHotkeys":
       case "top":
       case "mode":
@@ -414,6 +527,193 @@ export function createMockHandler(
       case "copyRich":
         emit({ type: "toast", data: "Copied to clipboard" });
         return null;
+      case "copyText": {
+        const d = (data || {}) as { text?: string; toast?: string };
+        emit({ type: "toast", data: d.toast || "Copied to clipboard" });
+        return null;
+      }
+      case "openSystemSettings":
+        emit({ type: "toast", data: "Opened System Settings" });
+        return null;
+      case "urlAuth": {
+        const d = (data || {}) as { browser?: string; profile?: string; cookiesFile?: string };
+        snapshot.settings = {
+          ...snapshot.settings,
+          urlAuth: {
+            browser: d.browser || "",
+            profile: d.profile || "",
+            cookiesFile: d.cookiesFile || "",
+          },
+        };
+        emit({ type: "settings", data: structuredClone(snapshot.settings) });
+        return null;
+      }
+      case "chatGPTAccount": {
+        const d = (data || {}) as { operation?: string; account?: string };
+        if (d.operation === "signOut") {
+          snapshot.meetingProviders = {
+            ...snapshot.meetingProviders,
+            chatGPTAccounts: [],
+            selected: "",
+          };
+        } else {
+          const acc = {
+            id: "chatgpt-demo",
+            label: "demo@example.com (Plus)",
+            signedIn: true,
+            authorized: true,
+            models: [{ id: "gpt-5.4-mini", name: "GPT-5.4 mini" }],
+          };
+          snapshot.meetingProviders = {
+            ...snapshot.meetingProviders,
+            chatGPTAccounts: [acc],
+            selected: acc.id,
+          };
+        }
+        emit({ type: "meetingProviders", data: structuredClone(snapshot.meetingProviders) });
+        return structuredClone(snapshot.meetingProviders);
+      }
+      case "downloadModel": {
+        const id = String(data || "");
+        const status = {
+          id,
+          managed: true,
+          path: `/mock/${id}.bin`,
+          state: "downloaded",
+          detail: "Downloaded and verified with SHA-256.",
+        };
+        snapshot.modelInventory = {
+          ...snapshot.modelInventory,
+          busy: false,
+          download: { id: "", bytes: 0 },
+          statuses: {
+            ...(snapshot.modelInventory.statuses || {}),
+            [id]: status,
+          },
+        };
+        if (!snapshot.model.path && id !== snapshot.cleanupModel?.id) {
+          snapshot.model = status;
+        }
+        emit({ type: "model", data: structuredClone(snapshot.model) });
+        emit({ type: "modelInventory", data: structuredClone(snapshot.modelInventory) });
+        return null;
+      }
+      case "removeModel": {
+        const id = String(data || "");
+        const nextStatuses = { ...(snapshot.modelInventory.statuses || {}) };
+        delete nextStatuses[id];
+        snapshot.modelInventory = {
+          ...snapshot.modelInventory,
+          busy: false,
+          download: { id: "", bytes: 0 },
+          statuses: nextStatuses,
+        };
+        if (snapshot.model.id === id) {
+          snapshot.model = { id, path: "", state: "missing", detail: "Model not installed." };
+        }
+        emit({ type: "model", data: structuredClone(snapshot.model) });
+        emit({ type: "modelInventory", data: structuredClone(snapshot.modelInventory) });
+        return null;
+      }
+      case "meetingProvider": {
+        const d = (data || {}) as {
+          provider?: string;
+          model?: string;
+          key?: string;
+          account?: string;
+          reasoning?: "" | "off" | "low" | "medium" | "high" | "xhigh";
+          baseUrl?: string;
+          label?: string;
+        };
+        const provider = d.provider || "";
+        const providers = (snapshot.meetingProviders.providers || []).map((p) =>
+          p.id === provider && d.key ? { ...p, hasKey: true } : p,
+        );
+        const activeInfo = providers.find((p) => p.id === provider);
+        const model = provider ? d.model || activeInfo?.defaultModel || "" : "";
+        snapshot.meetingProviders = {
+          ...snapshot.meetingProviders,
+          provider,
+          model,
+          account: provider === "chatgpt" ? d.account || "" : "",
+          reasoning: d.reasoning || "",
+          baseUrl: provider === "custom" ? d.baseUrl || "" : "",
+          label: provider === "custom" ? d.label || "" : "",
+          providers,
+        };
+        snapshot.meetingSummary = {
+          ...snapshot.meetingSummary,
+          available: true,
+          ready: provider === "" ? Boolean(snapshot.modelInventory.statuses?.[snapshot.cleanupModel?.id || "qwen3.5-4b"]?.path) : true,
+          provider,
+          providerName:
+            provider === "custom"
+              ? d.label || d.baseUrl || "Custom API"
+              : activeInfo?.name || "",
+          modelId: provider ? model : snapshot.cleanupModel?.id || "qwen3.5-4b",
+          account: provider === "chatgpt" ? d.account || "" : "",
+          reasoning: d.reasoning || "",
+        };
+        emit({ type: "meetingProviders", data: structuredClone(snapshot.meetingProviders) });
+        emit({ type: "meetingSummary", data: structuredClone(snapshot.meetingSummary) });
+        return structuredClone(snapshot.meetingProviders);
+      }
+      case "removeMeetingProviderKey": {
+        const providerId = String(data || "");
+        const providers = (snapshot.meetingProviders.providers || []).map((p) =>
+          p.id === providerId ? { ...p, hasKey: false } : p,
+        );
+        snapshot.meetingProviders = { ...snapshot.meetingProviders, providers };
+        if (snapshot.meetingSummary.provider === providerId) {
+          snapshot.meetingSummary = { ...snapshot.meetingSummary, ready: false };
+        }
+        emit({ type: "meetingProviders", data: structuredClone(snapshot.meetingProviders) });
+        emit({ type: "meetingSummary", data: structuredClone(snapshot.meetingSummary) });
+        return structuredClone(snapshot.meetingProviders);
+      }
+      case "antigravityAccount": {
+        const d = (data || {}) as { operation?: string };
+        const current = snapshot.meetingProviders.antigravity || {
+          installed: true,
+          signedIn: false,
+          models: [],
+        };
+        const nextAntigravity =
+          d.operation === "signOut"
+            ? { ...current, signedIn: false, account: "" }
+            : d.operation === "signIn"
+              ? { ...current, signedIn: true, account: "demo@gmail.com" }
+              : current;
+        snapshot.meetingProviders = {
+          ...snapshot.meetingProviders,
+          antigravity: nextAntigravity,
+        };
+        emit({ type: "meetingProviders", data: structuredClone(snapshot.meetingProviders) });
+        return structuredClone(snapshot.meetingProviders);
+      }
+      case "setZoom":
+        return null;
+      case "askMeeting": {
+        const d = (data || {}) as { sessionId?: string; question?: string };
+        const sessionId = d.sessionId || "";
+        const answer = [
+          `## Summary for: ${d.question || "Meeting"}`,
+          "",
+          "- Keep **Linen** as the default theme while preserving all existing schemes.",
+          "- [x] Validate `⌘K` command palette flow",
+          "- [ ] Test floating waveform pill on a live Zoom call",
+          "",
+          "| Owner | Action | Due |",
+          "| --- | --- | --- |",
+          "| Maya | Share updated mockups | Thu |",
+          "| Paolo | Verify [design docs](https://example.com/docs) | Fri |",
+        ].join("\n");
+        emit({
+          type: "meetingAsk",
+          data: { sessionId, busy: false, text: answer, error: "" },
+        });
+        return answer;
+      }
       case "dependencies":
         return snapshot.dependencies;
       default:

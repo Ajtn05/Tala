@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Cpu, Mic, Settings } from "lucide-react";
 import { ModalSheet } from "@/design/primitives";
 import { formatBytes } from "@/lib/format";
+import { getReadyWhisperModels } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
 
 export function ModelPickerModal() {
@@ -15,9 +16,8 @@ export function ModelPickerModal() {
   const openSettings = useTalaStore((s) => s.openSettings);
 
   const readyModels = useMemo(() => {
-    const states = modelInventory.states || {};
-    return modelCatalog.filter((spec) => states[spec.id]?.state === "ready");
-  }, [modelCatalog, modelInventory.states]);
+    return getReadyWhisperModels(modelCatalog, modelInventory);
+  }, [modelCatalog, modelInventory]);
 
   const [selectedId, setSelectedId] = useState("");
 

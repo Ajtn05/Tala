@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Settings2 } from "lucide-react";
 import { bridge } from "@/bridge/client";
+import { getReadyWhisperModels } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
 import { Popover } from "@/design/primitives";
 
@@ -40,9 +41,8 @@ export function AudioModelPopover() {
   }, [open, loadMicrophones]);
 
   const readyModels = useMemo(() => {
-    const states = modelInventory.states || {};
-    return modelCatalog.filter((spec) => states[spec.id]?.state === "ready");
-  }, [modelCatalog, modelInventory.states]);
+    return getReadyWhisperModels(modelCatalog, modelInventory);
+  }, [modelCatalog, modelInventory]);
 
   const activeModelId =
     recordingModelChoice || settings.defaultModel || defaultModelId || "";

@@ -29,7 +29,7 @@ extern void goDashboardReady(void);
 @end
 static TalaDashboard *host;
 static NSArray<NSString *> *dashboardPreferenceKeys(void) {
- return @[@"displayMode",@"fontSize",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts",@"walkthrough",@"calendarEnabled",@"globalHotkeyEnabled",@"compactPinMode"];
+ return @[@"displayMode",@"fontSize",@"uiZoom",@"selectedSession",@"historySort",@"historyGroup",@"colorScheme",@"appearance",@"meetingDrafts",@"enhancedMeetingDrafts",@"walkthrough",@"calendarEnabled",@"calendarLookaheadDays",@"globalHotkeyEnabled",@"compactPinMode"];
 }
 static void injectDashboardPreferences(WKUserContentController *controller) {
  NSMutableDictionary *preferences=[NSMutableDictionary dictionary];
@@ -139,6 +139,14 @@ void dashboardSetGlobalHotkeys(int enabled) {
   sendEvent(@"reply",@{@"id":message.body[@"id"]?:@(-1),@"result":NSNull.null});
   return;
  }
+ if([action isEqual:@"setZoom"]){
+  NSNumber *zoom=message.body[@"data"];
+  if([zoom isKindOfClass:NSNumber.class]&&self.web){
+   CGFloat value=MAX(0.7,MIN(1.5,zoom.doubleValue));
+   self.web.pageZoom=value;
+  }
+  return;
+ }
  if([action isEqual:@"preference"]){NSDictionary *data=message.body[@"data"];if([dashboardPreferenceKeys() containsObject:data[@"key"]]&&[data[@"value"] isKindOfClass:NSString.class]){[NSUserDefaults.standardUserDefaults setObject:data[@"value"] forKey:[@"Tala." stringByAppendingString:data[@"key"]]];}return;}
  NSData *data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:nil];
  if(data.length>4*1024*1024)return;
@@ -224,6 +232,11 @@ void dashboardInit(const char *html) {
  injectDashboardPreferences(configuration.userContentController);
  NSRect dashboardFrame=NSMakeRect(0,0,980,680);
  host.web=[[TalaWebView alloc]initWithFrame:dashboardFrame configuration:configuration];host.web.UIDelegate=host;host.web.navigationDelegate=host;
+ NSString *savedZoom=[NSUserDefaults.standardUserDefaults stringForKey:@"Tala.uiZoom"];
+ if(savedZoom.length){
+  double value=savedZoom.doubleValue;
+  if(value>=0.7&&value<=1.5){host.web.pageZoom=value;}
+ }
  [host.web setValue:@NO forKey:@"drawsBackground"];
  host.web.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
  [host.web registerForDraggedTypes:@[NSPasteboardTypeFileURL]];

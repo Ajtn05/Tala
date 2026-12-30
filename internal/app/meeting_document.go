@@ -159,7 +159,8 @@ func completeMeetingDocument(ctx context.Context, complete meetingCompletion, in
 		return meetingDocumentResult{}, err
 	}
 	var document meetingDocument
-	decoder := json.NewDecoder(strings.NewReader(content))
+	trimmed := stripCodeFences(content)
+	decoder := json.NewDecoder(strings.NewReader(trimmed))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&document); err != nil {
 		return meetingDocumentResult{}, errors.New("the model returned an invalid enhanced document. Try again or choose another model")
@@ -167,10 +168,26 @@ func completeMeetingDocument(ctx context.Context, complete meetingCompletion, in
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return meetingDocumentResult{}, errors.New("the model returned an invalid enhanced document. Try again or choose another model")
 	}
-	if strings.TrimSpace(document.Markdown) == "" {
+	markdown := strings.ReplaceAll(strings.ReplaceAll(document.Markdown, "\r\n", "\n"), "\r", "\n")
+	for range 3 {
+		candidate := stripCodeFences(markdown)
+		if !strings.HasPrefix(candidate, "{") {
+			break
+		}
+		var nested struct {
+			Markdown string `json:"markdown"`
+		}
+		innerDecoder := json.NewDecoder(strings.NewReader(candidate))
+		innerDecoder.DisallowUnknownFields()
+		if err := innerDecoder.Decode(&nested); err != nil || innerDecoder.Decode(new(any)) != io.EOF || strings.TrimSpace(nested.Markdown) == "" {
+			break
+		}
+		markdown = strings.ReplaceAll(strings.ReplaceAll(nested.Markdown, "\r\n", "\n"), "\r", "\n")
+	}
+	if strings.TrimSpace(markdown) == "" {
 		return meetingDocumentResult{}, errors.New("the model returned an empty enhanced document. Try again or choose another model")
 	}
-	result := meetingDocumentResult{markdown: document.Markdown, suggestedTitle: document.SuggestedTitle}
+	result := meetingDocumentResult{markdown: markdown, suggestedTitle: document.SuggestedTitle}
 	if match != nil {
 		if len(document.Evidence) == 0 {
 			return meetingDocumentResult{}, errors.New("the model returned an enhanced document without transcript evidence. Try again or choose another model")

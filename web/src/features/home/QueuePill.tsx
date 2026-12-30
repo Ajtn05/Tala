@@ -101,7 +101,15 @@ export function QueuePill() {
                   <button
                     type="button"
                     aria-label="Clear finished"
-                    onClick={() => void clearQueue()}
+                    onClick={() => {
+                      if (
+                        activeJobs.length > 0 &&
+                        !window.confirm("Cancel active imports and clear the queue?")
+                      ) {
+                        return;
+                      }
+                      void clearQueue();
+                    }}
                     className="rounded-[6px] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--ink-secondary)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] transition-colors cursor-pointer"
                   >
                     Clear

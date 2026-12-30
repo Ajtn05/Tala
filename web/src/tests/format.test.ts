@@ -4,6 +4,8 @@ import {
   formatBytes,
   formatClock,
   formatDuration,
+  formatUpcomingEventTime,
+  isFutureCalendarDay,
   parseTimeInput,
   renderMarkdownToHTML,
 } from "@/lib/format";
@@ -122,6 +124,30 @@ describe("format utilities", () => {
     });
   });
 
+  describe("formatUpcomingEventTime & isFutureCalendarDay", () => {
+    const now = new Date(2026, 11, 25, 10, 0, 0); // Fri Dec 25, 2026 10:00 AM local
+
+    it("detects whether an event falls on a future local calendar day", () => {
+      expect(isFutureCalendarDay(new Date(2026, 11, 25, 16, 30).toISOString(), now)).toBe(false);
+      expect(isFutureCalendarDay(new Date(2026, 11, 26, 9, 0).toISOString(), now)).toBe(true);
+      expect(isFutureCalendarDay("invalid", now)).toBe(false);
+    });
+
+    it("formats today, tomorrow, within-week, and later dates", () => {
+      const todayIso = new Date(2026, 11, 25, 14, 30).toISOString();
+      const tomorrowIso = new Date(2026, 11, 26, 9, 0).toISOString();
+      const threeDaysIso = new Date(2026, 11, 28, 11, 15).toISOString(); // Mon Dec 28
+      const tenDaysIso = new Date(2027, 0, 4, 15, 0).toISOString(); // Jan 4
+
+      expect(formatUpcomingEventTime(todayIso, { now })).not.toMatch(/^Today,/);
+      expect(formatUpcomingEventTime(todayIso, { includeToday: true, now })).toMatch(/^Today, /);
+      expect(formatUpcomingEventTime(tomorrowIso, { now })).toMatch(/^Tomorrow, /);
+      expect(formatUpcomingEventTime(threeDaysIso, { now })).toMatch(/^Mon, /);
+      expect(formatUpcomingEventTime(tenDaysIso, { now })).toMatch(/^Jan 4, /);
+      expect(formatUpcomingEventTime("invalid", { now })).toBe("");
+    });
+  });
+
   describe("renderMarkdownToHTML", () => {
     it("renders standard markdown formatting and safe https links", () => {
       const html = renderMarkdownToHTML(
@@ -151,6 +177,84 @@ describe("format utilities", () => {
 
       const credLink = renderMarkdownToHTML("[Cred](https://user:pass@example.com)");
       expect(credLink).not.toContain("href=");
+    });
+
+    it("renders GFM tables inside .tala-table-wrap, headings h1-h4, strikethrough, code blocks, and task lists", () => {
+      const md = [
+        "# H1",
+        "## H2",
+        "### H3",
+        "#### H4",
+        "",
+        "~~old~~ and **new**",
+        "",
+        "- [x] Done item",
+        "- [ ] Open item",
+        "",
+        "| Owner | Task |",
+        "| --- | --- |",
+        "| Maya | Ship fix |",
+        "",
+        "```ts",
+        "const x = 1;",
+        "```",
+      ].join("\n");
+      const html = renderMarkdownToHTML(md);
+      expect(html).toContain("<h1>H1</h1>");
+      expect(html).toContain("<h2>H2</h2>");
+      expect(html).toContain("<h3>H3</h3>");
+      expect(html).toContain("<h4>H4</h4>");
+      expect(html).toContain("<s>old</s>");
+      expect(html).toContain("<strong>new</strong>");
+      expect(html).toContain('class="tala-task-list"');
+      expect(html).toContain('class="tala-task-item" data-checked="true"');
+      expect(html).toContain('class="tala-task-item" data-checked="false"');
+      expect(html).toContain('<div class="tala-table-wrap"><table>');
+      expect(html).toContain("<thead>");
+      expect(html).toContain("<th>Owner</th>");
+      expect(html).toContain("<td>Maya</td>");
+      expect(html).toContain("</table></div>");
+      expect(html).toContain("<pre><code");
+      expect(html).toContain("const x = 1;");
+    });
+
+    it("unwraps outer markdown fences and normalizes double-escaped newlines safely", () => {
+      const fenced = "```markdown\n## Plan\n- **Step 1**\n```";
+      const fencedHtml = renderMarkdownToHTML(fenced);
+      expect(fencedHtml).toContain("<h2>Plan</h2>");
+      expect(fencedHtml).toContain("<strong>Step 1</strong>");
+      expect(fencedHtml).not.toContain("<pre>");
+
+      const escaped = "## Plan\\n- Item A\\n- Item B";
+      const escapedHtml = renderMarkdownToHTML(escaped);
+      expect(escapedHtml).toContain("<h2>Plan</h2>");
+      expect(escapedHtml).toContain("<li>Item A</li>");
+      expect(escapedHtml).toContain("<li>Item B</li>");
+
+      // Non-markdown fences and normal strings stay untouched.
+      const tsFence = "```ts\nconst msg = 'hi';\n```";
+      expect(renderMarkdownToHTML(tsFence)).toContain("<pre><code");
+      const normal = "Use literal \\n for newline";
+      expect(renderMarkdownToHTML(normal)).toContain("\\n");
+    });
+
+    it("unwraps raw {\"answer\": ...} JSON and handles trailing newline with escaped \\n", () => {
+      const wrapped = '{"answer":"## Heading\\n- Item"}';
+      const wrappedHtml = renderMarkdownToHTML(wrapped);
+      expect(wrappedHtml).toContain("<h2>Heading</h2>");
+      expect(wrappedHtml).toContain("<li>Item</li>");
+      expect(wrappedHtml).not.toContain('"answer"');
+
+      const escapedWithTrailing = "Intro\\n**Summary**\\n- One\n";
+      const escapedHtml = renderMarkdownToHTML(escapedWithTrailing);
+      expect(escapedHtml).toContain("<strong>Summary</strong>");
+      expect(escapedHtml).toContain("<li>One</li>");
+
+      // Fenced json code block must stay intact as code.
+      const jsonFence = '```json\n{"answer":"x"}\n```';
+      const jsonFenceHtml = renderMarkdownToHTML(jsonFence);
+      expect(jsonFenceHtml).toContain("<pre><code");
+      expect(jsonFenceHtml).toContain("answer");
     });
   });
 });

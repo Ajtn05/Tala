@@ -125,6 +125,43 @@ func TestCreateMeetingNoteWithAttendees(t *testing.T) {
 	}
 }
 
+func TestDecodeCalendarLookaheadDays(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		want    int
+		wantErr bool
+	}{
+		{name: "empty", raw: "", want: 1},
+		{name: "null", raw: "null", want: 1},
+		{name: "empty object", raw: "{}", want: 1},
+		{name: "object valid", raw: `{"days":7}`, want: 7},
+		{name: "direct integer", raw: `14`, want: 14},
+		{name: "zero defaults to 1", raw: `{"days":0}`, want: 1},
+		{name: "negative defaults to 1", raw: `{"days":-5}`, want: 1},
+		{name: "clamps above max", raw: `{"days":90}`, want: 30},
+		{name: "invalid field type", raw: `{"days":"week"}`, wantErr: true},
+		{name: "malformed json", raw: `{invalid`, wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := decodeCalendarLookaheadDays(json.RawMessage(tc.raw))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %q, got %d", tc.raw, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for %q: %v", tc.raw, err)
+			}
+			if got != tc.want {
+				t.Fatalf("decodeCalendarLookaheadDays(%q) = %d, want %d", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCalendarStatusReturnsValidStatus(t *testing.T) {
 	h := New(&app.Controller{})
 	res, err := h.dispatch(request{ID: 1, Action: "calendarStatus"})
@@ -140,5 +177,32 @@ func TestCalendarStatusReturnsValidStatus(t *testing.T) {
 	case "notDetermined", "authorized", "denied", "restricted":
 	default:
 		t.Fatalf("unexpected calendar status: %q", status)
+	}
+}
+
+func TestCalendarUpcomingAcceptsLookaheadPayload(t *testing.T) {
+	h := New(&app.Controller{})
+	res, err := h.dispatch(request{ID: 1, Action: "calendarUpcoming", Data: json.RawMessage(`{"days":7}`)})
+	if err != nil {
+		t.Fatalf("dispatch calendarUpcoming: %v", err)
+	}
+	if _, ok := res.([]any); !ok {
+		t.Fatalf("expected []any, got %T", res)
+	}
+	if _, err := h.dispatch(request{ID: 2, Action: "calendarUpcoming", Data: json.RawMessage(`{"days":"bad"}`)}); err == nil {
+		t.Fatal("expected error for invalid calendarUpcoming payload")
+	}
+}
+
+func TestSystemSettingsURLAllowlist(t *testing.T) {
+	got, err := systemSettingsURL("fullDiskAccess")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" {
+		t.Fatalf("unexpected URL: %q", got)
+	}
+	if _, err := systemSettingsURL("arbitrary"); err == nil {
+		t.Fatal("expected unsupported pane error")
 	}
 }

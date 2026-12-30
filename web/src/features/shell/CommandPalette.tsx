@@ -18,6 +18,7 @@ import {
   Pin,
   Search,
   Settings,
+  Sparkles,
   Square,
   Sun,
   FileText,
@@ -27,6 +28,7 @@ import { COLOR_SCHEMES } from "@/bridge/preferences";
 import type { AppearanceMode } from "@/bridge/types";
 import { ModalSheet } from "@/design/primitives";
 import { formatShortDate, sessionTypeLabel } from "@/lib/format";
+import { resolveActiveWhisperModelId } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
 
 interface PaletteItem {
@@ -38,6 +40,8 @@ interface PaletteItem {
   keywords: string;
   icon: ReactNode;
   active?: boolean;
+  disabled?: boolean;
+  tooltip?: string;
   onSelect: () => void;
 }
 
@@ -56,6 +60,12 @@ export function CommandPalette() {
   const setOpen = useTalaStore((s) => s.setCommandPaletteOpen);
   const sessions = useTalaStore((s) => s.sessions);
   const live = useTalaStore((s) => s.live);
+  const model = useTalaStore((s) => s.model);
+  const modelCatalog = useTalaStore((s) => s.modelCatalog);
+  const modelInventory = useTalaStore((s) => s.modelInventory);
+  const defaultModelId = useTalaStore((s) => s.defaultModelId);
+  const settingsDefaultModel = useTalaStore((s) => s.settings.defaultModel);
+  const recordingModelChoice = useTalaStore((s) => s.recordingModelChoice);
   const pinned = useTalaStore((s) => s.pinned);
   const colorScheme = useTalaStore((s) => s.colorScheme);
   const appearance = useTalaStore((s) => s.appearance);
@@ -69,6 +79,7 @@ export function CommandPalette() {
   const setShowUrlInput = useTalaStore((s) => s.setShowUrlInput);
   const togglePin = useTalaStore((s) => s.togglePin);
   const openSettings = useTalaStore((s) => s.openSettings);
+  const setWalkthroughOpen = useTalaStore((s) => s.setWalkthroughOpen);
   const setColorScheme = useTalaStore((s) => s.setColorScheme);
   const setAppearance = useTalaStore((s) => s.setAppearance);
 
@@ -90,6 +101,14 @@ export function CommandPalette() {
   const items = useMemo<PaletteItem[]>(() => {
     const close = () => setOpen(false);
     const q = query.trim().toLowerCase();
+    const activeModelId = resolveActiveWhisperModelId({
+      choice: recordingModelChoice,
+      model,
+      settingsDefault: settingsDefaultModel,
+      defaultModelId,
+      catalog: modelCatalog,
+      inventory: modelInventory,
+    });
 
     const actionItems: PaletteItem[] = [
       {
@@ -120,11 +139,15 @@ export function CommandPalette() {
             id: "action-start-recording",
             group: "Actions",
             label: "Start recording",
+            subtitle: activeModelId ? undefined : "Download or select a Whisper model first",
             keywords: "start capture record mic meeting audio",
             icon: <Mic className="h-4 w-4 text-[var(--danger)]" strokeWidth={1.85} />,
+            disabled: !activeModelId,
+            tooltip: activeModelId ? undefined : "Download or select a Whisper model first",
             onSelect: () => {
+              if (!activeModelId) return;
               close();
-              void startRecording({ meeting: true });
+              void startRecording({ meeting: true, modelId: activeModelId });
             },
           },
       {
@@ -171,6 +194,17 @@ export function CommandPalette() {
         icon: <Settings className="h-4 w-4" strokeWidth={1.8} />,
         onSelect: () => {
           openSettings();
+        },
+      },
+      {
+        id: "action-setup-guide",
+        group: "Actions",
+        label: "Run setup guide",
+        keywords: "setup guide walkthrough onboarding whisper ai notes media tools links",
+        icon: <Sparkles className="h-4 w-4" strokeWidth={1.8} />,
+        onSelect: () => {
+          close();
+          setWalkthroughOpen(true);
         },
       },
     ];
@@ -266,6 +300,12 @@ export function CommandPalette() {
     query,
     sessions,
     live.active,
+    model,
+    modelCatalog,
+    modelInventory,
+    defaultModelId,
+    settingsDefaultModel,
+    recordingModelChoice,
     pinned,
     colorScheme,
     appearance,
@@ -279,6 +319,7 @@ export function CommandPalette() {
     setShowUrlInput,
     togglePin,
     openSettings,
+    setWalkthroughOpen,
     setColorScheme,
     setAppearance,
   ]);
@@ -306,7 +347,7 @@ export function CommandPalette() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const target = items[activeIndex];
-      if (target) target.onSelect();
+      if (target && !target.disabled) target.onSelect();
     } else if (e.key === "Escape") {
       e.preventDefault();
       setOpen(false);
@@ -373,12 +414,18 @@ export function CommandPalette() {
                             itemRefs.current[idx] = node;
                           }}
                           type="button"
+                          disabled={item.disabled}
+                          title={item.tooltip}
                           onMouseEnter={() => setActiveIndex(idx)}
-                          onClick={() => item.onSelect()}
-                          className={`flex min-h-[36px] w-full items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
-                            selected
-                              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                              : "text-[var(--ink-secondary)] hover:bg-[var(--surface-soft)]"
+                          onClick={() => {
+                            if (!item.disabled) item.onSelect();
+                          }}
+                          className={`flex min-h-[36px] w-full items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left transition-colors ${
+                            item.disabled
+                              ? "opacity-45 cursor-not-allowed text-[var(--ink-muted)]"
+                              : selected
+                                ? "bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer"
+                                : "text-[var(--ink-secondary)] hover:bg-[var(--surface-soft)] cursor-pointer"
                           }`}
                         >
                           <span

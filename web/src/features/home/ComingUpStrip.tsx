@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Calendar, Mic, Users, X } from "lucide-react";
 import { useTalaStore } from "@/store/useTalaStore";
-import { formatTimeOnly } from "@/lib/format";
+import { formatUpcomingEventTime, isFutureCalendarDay } from "@/lib/format";
+import { resolveActiveWhisperModelId } from "@/lib/models";
 import { springGentle } from "@/design/motion";
 
 export function ComingUpStrip() {
@@ -12,6 +13,22 @@ export function ComingUpStrip() {
   const setCalendarEnabled = useTalaStore((s) => s.setCalendarEnabled);
   const createMeetingNote = useTalaStore((s) => s.createMeetingNote);
   const liveActive = useTalaStore((s) => s.live.active);
+  const model = useTalaStore((s) => s.model);
+  const modelCatalog = useTalaStore((s) => s.modelCatalog);
+  const modelInventory = useTalaStore((s) => s.modelInventory);
+  const defaultModelId = useTalaStore((s) => s.defaultModelId);
+  const settingsDefaultModel = useTalaStore((s) => s.settings.defaultModel);
+  const recordingModelChoice = useTalaStore((s) => s.recordingModelChoice);
+  const [expanded, setExpanded] = useState(false);
+
+  const activeModelId = resolveActiveWhisperModelId({
+    choice: recordingModelChoice,
+    model,
+    settingsDefault: settingsDefaultModel,
+    defaultModelId,
+    catalog: modelCatalog,
+    inventory: modelInventory,
+  });
 
   if (
     !calendarEnabled ||
@@ -50,7 +67,8 @@ export function ComingUpStrip() {
     return null;
   }
 
-  const visibleEvents = calendarEvents.slice(0, 3);
+  const visibleEvents = expanded ? calendarEvents : calendarEvents.slice(0, 3);
+  const hasFutureDay = visibleEvents.some((evt) => isFutureCalendarDay(evt.start));
 
   return (
     <AnimatePresence initial={false}>
@@ -67,6 +85,15 @@ export function ComingUpStrip() {
             Coming up
           </span>
           <span className="h-px flex-1 bg-[var(--line)]/70" aria-hidden="true" />
+          {calendarEvents.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="shrink-0 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+            >
+              {expanded ? "Show less" : `+${calendarEvents.length - 3} more`}
+            </button>
+          )}
         </div>
         <div className="flex flex-col">
           {visibleEvents.map((evt) => {
@@ -94,10 +121,16 @@ export function ComingUpStrip() {
                     });
                   }
                 }}
-                className="group relative -mx-2 flex h-10 items-center gap-3 rounded-[7px] px-2.5 transition-colors hover:bg-[var(--surface-soft)] cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-ring)] after:content-[''] after:pointer-events-none after:absolute after:bottom-0 after:left-[78px] after:right-2.5 after:h-px after:bg-[var(--line)]/45 last:after:hidden hover:after:opacity-0"
+                className={`group relative -mx-2 flex h-10 items-center gap-3 rounded-[7px] px-2.5 transition-colors hover:bg-[var(--surface-soft)] cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-ring)] after:content-[''] after:pointer-events-none after:absolute after:bottom-0 ${
+                  hasFutureDay ? "after:left-[148px]" : "after:left-[78px]"
+                } after:right-2.5 after:h-px after:bg-[var(--line)]/45 last:after:hidden hover:after:opacity-0`}
               >
-                <span className="w-[56px] shrink-0 text-[12px] tabular-nums text-[var(--ink-secondary)]">
-                  {formatTimeOnly(evt.start)}
+                <span
+                  className={`${
+                    hasFutureDay ? "w-[126px]" : "w-[56px]"
+                  } shrink-0 whitespace-nowrap text-[12px] tabular-nums text-[var(--ink-secondary)]`}
+                >
+                  {formatUpcomingEventTime(evt.start, { includeToday: hasFutureDay })}
                 </span>
                 <span
                   className="h-[6px] w-[6px] shrink-0 rounded-full"
@@ -115,7 +148,7 @@ export function ComingUpStrip() {
                 )}
                 <button
                   type="button"
-                  disabled={liveActive}
+                  disabled={liveActive || !activeModelId}
                   onClick={(e) => {
                     e.stopPropagation();
                     void createMeetingNote({
@@ -125,7 +158,13 @@ export function ComingUpStrip() {
                     });
                   }}
                   aria-label={`Start and record ${evt.title}`}
-                  title={liveActive ? "Recording already active" : "Open & start recording"}
+                  title={
+                    liveActive
+                      ? "Recording already active"
+                      : !activeModelId
+                        ? "Download or select a Whisper model first"
+                        : "Open & start recording"
+                  }
                   className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
                 >
                   <Mic className="h-3.5 w-3.5" />

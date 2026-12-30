@@ -210,6 +210,39 @@ export function getSavedFontSize(): number {
   return Number.isFinite(n) && n >= 12 && n <= 28 ? n : 17;
 }
 
+export const MIN_UI_ZOOM = 0.7;
+export const MAX_UI_ZOOM = 1.5;
+export const UI_ZOOM_STEP = 0.1;
+export const DEFAULT_UI_ZOOM = 1;
+
+export function clampUiZoom(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_UI_ZOOM;
+  const clamped = Math.max(MIN_UI_ZOOM, Math.min(MAX_UI_ZOOM, value));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function getSavedUiZoom(): number {
+  const n = Number(preferences.get("uiZoom"));
+  if (Number.isFinite(n) && n >= MIN_UI_ZOOM && n <= MAX_UI_ZOOM) {
+    return clampUiZoom(n);
+  }
+  return DEFAULT_UI_ZOOM;
+}
+
+export function applyUiZoom(zoom: number): number {
+  const clamped = clampUiZoom(zoom);
+  if (typeof window !== "undefined" && window.webkit?.messageHandlers?.tala) {
+    window.webkit.messageHandlers.tala.postMessage({
+      id: -1,
+      action: "setZoom",
+      data: clamped,
+    });
+  } else if (typeof document !== "undefined") {
+    document.documentElement.style.zoom = clamped === 1 ? "" : String(clamped);
+  }
+  return clamped;
+}
+
 export function getSavedHistorySort(): HistorySort {
   const saved = preferences.get("historySort");
   if (
@@ -236,6 +269,30 @@ export function getSavedHistoryGroup(): HistoryGroup {
     return saved;
   }
   return "date";
+}
+
+export const CALENDAR_LOOKAHEAD_OPTIONS = [
+  { days: 1, label: "Today" },
+  { days: 2, label: "Today & tomorrow" },
+  { days: 3, label: "Next 3 days" },
+  { days: 7, label: "Next 7 days" },
+  { days: 14, label: "Next 14 days" },
+  { days: 30, label: "Next 30 days" },
+] as const;
+
+export type CalendarLookaheadDays =
+  (typeof CALENDAR_LOOKAHEAD_OPTIONS)[number]["days"];
+
+export const DEFAULT_CALENDAR_LOOKAHEAD_DAYS: CalendarLookaheadDays = 1;
+
+export function normalizeCalendarLookaheadDays(value: unknown): CalendarLookaheadDays {
+  const n = Number(value);
+  const match = CALENDAR_LOOKAHEAD_OPTIONS.find((opt) => opt.days === n);
+  return match ? match.days : DEFAULT_CALENDAR_LOOKAHEAD_DAYS;
+}
+
+export function getSavedCalendarLookaheadDays(): CalendarLookaheadDays {
+  return normalizeCalendarLookaheadDays(preferences.get("calendarLookaheadDays"));
 }
 
 export function getSavedDraftMap(key: "meetingDrafts" | "enhancedMeetingDrafts"): Record<string, string> {

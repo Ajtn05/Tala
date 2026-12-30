@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { bridge } from "@/bridge/client";
+import { CALENDAR_LOOKAHEAD_OPTIONS } from "@/bridge/preferences";
 import { SegmentedControl, Switch } from "@/design/primitives";
 import { useTalaStore } from "@/store/useTalaStore";
 
@@ -15,12 +16,14 @@ export function AudioTab() {
   const settings = useTalaStore((s) => s.settings);
   const audioDevices = useTalaStore((s) => s.audioDevices);
   const calendarEnabled = useTalaStore((s) => s.calendarEnabled);
+  const calendarLookaheadDays = useTalaStore((s) => s.calendarLookaheadDays);
   const calendarStatus = useTalaStore((s) => s.calendarStatus);
   const globalHotkeyEnabled = useTalaStore((s) => s.globalHotkeyEnabled);
 
   const setAudioMode = useTalaStore((s) => s.setAudioMode);
   const loadMicrophones = useTalaStore((s) => s.loadMicrophones);
   const setCalendarEnabled = useTalaStore((s) => s.setCalendarEnabled);
+  const setCalendarLookaheadDays = useTalaStore((s) => s.setCalendarLookaheadDays);
   const setGlobalHotkeyEnabled = useTalaStore((s) => s.setGlobalHotkeyEnabled);
   const setError = useTalaStore((s) => s.setError);
   const pushToast = useTalaStore((s) => s.pushToast);
@@ -206,6 +209,33 @@ export function AudioTab() {
               ariaLabel="Upcoming meetings from macOS Calendar"
               onChange={(checked) => void setCalendarEnabled(checked)}
             />
+          </div>
+
+          <div
+            className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+            title="How far ahead to look in macOS Calendar for upcoming events"
+          >
+            <label
+              htmlFor="settings-calendar-lookahead"
+              className={`shrink-0 text-[13px] font-medium ${
+                calendarEnabled ? "text-[var(--ink)]" : "text-[var(--ink-muted)]"
+              }`}
+            >
+              Calendar lookahead
+            </label>
+            <select
+              id="settings-calendar-lookahead"
+              value={String(calendarLookaheadDays)}
+              disabled={!calendarEnabled}
+              onChange={(e) => void setCalendarLookaheadDays(Number(e.target.value))}
+              className="w-full min-w-0 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50 sm:max-w-[200px]"
+            >
+              {CALENDAR_LOOKAHEAD_OPTIONS.map((opt) => (
+                <option key={opt.days} value={String(opt.days)}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div

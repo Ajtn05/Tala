@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ChevronRight,
@@ -15,17 +15,90 @@ import type {
   MeetingPrompts,
   MeetingProvidersState,
   MeetingTemplate,
+  ReasoningLevel,
 } from "@/bridge/types";
 import { easeMac } from "@/design/motion";
-import { RingProgress, Switch } from "@/design/primitives";
+import { RingProgress, SegmentedControl, Switch } from "@/design/primitives";
 import { formatBytes } from "@/lib/format";
+import { getModelStatuses, isModelReady } from "@/lib/models";
 import { useTalaStore } from "@/store/useTalaStore";
+
+type ProviderCategory = "local" | "plan" | "api";
 
 const NOTE_STYLES = [
   { value: "topic-document-v2", label: "Topic notes refined" },
   { value: "topic-document", label: "Topic notes" },
   { value: "", label: "Keep original outline" },
 ];
+
+const CATEGORY_OPTIONS: { value: ProviderCategory; label: string }[] = [
+  { value: "local", label: "Local" },
+  { value: "plan", label: "Subscription plans" },
+  { value: "api", label: "API keys" },
+];
+
+function categoryForProvider(providerId: string): ProviderCategory {
+  if (!providerId) return "local";
+  if (providerId === "chatgpt" || providerId === "antigravity") return "plan";
+  return "api";
+}
+
+function isLocalhostUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+function reasoningOptionsFor(
+  providerId: string,
+  antigravityVariants?: Record<string, string>,
+  antigravitySupportsEffort?: boolean,
+): { value: ReasoningLevel; label: string }[] {
+  if (providerId === "antigravity") {
+    if (!antigravitySupportsEffort && !antigravityVariants) return [];
+    const options: { value: ReasoningLevel; label: string }[] = [
+      { value: "", label: "Default" },
+    ];
+    const order: { value: ReasoningLevel; label: string }[] = [
+      { value: "low", label: "Low" },
+      { value: "medium", label: "Medium" },
+      { value: "high", label: "High" },
+      { value: "xhigh", label: "Extra high" },
+    ];
+    const keys = antigravityVariants ? Object.keys(antigravityVariants) : order.map((o) => o.value);
+    for (const opt of order) {
+      if (keys.includes(opt.value)) {
+        options.push(opt);
+      }
+    }
+    return options.length > 1 ? options : [];
+  }
+
+  if (providerId === "anthropic") {
+    return [
+      { value: "", label: "Default" },
+      { value: "low", label: "Low" },
+      { value: "medium", label: "Medium" },
+      { value: "high", label: "High" },
+      { value: "xhigh", label: "Max" },
+    ];
+  }
+
+  return [
+    { value: "", label: "Default" },
+    { value: "off", label: "Off" },
+    { value: "low", label: "Low" },
+    { value: "medium", label: "Medium" },
+    { value: "high", label: "High" },
+    { value: "xhigh", label: "Extra high" },
+  ];
+}
 
 export function NotesTab() {
   const settings = useTalaStore((s) => s.settings);
@@ -39,20 +112,43 @@ export function NotesTab() {
   const pushToast = useTalaStore((s) => s.pushToast);
 
   const providers = meetingProviders.providers ?? [];
+  const planProviders = useMemo(
+    () =>
+      providers.filter(
+        (p) => p.category === "plan" || p.id === "chatgpt" || p.id === "antigravity",
+      ),
+    [providers],
+  );
+  const apiProviders = useMemo(
+    () =>
+      providers.filter(
+        (p) => p.category === "api" || (p.id !== "chatgpt" && p.id !== "antigravity"),
+      ),
+    [providers],
+  );
 
   const [selectedProvider, setSelectedProvider] = useState(
     meetingProviders.provider || "",
   );
   const [modelInput, setModelInput] = useState(meetingProviders.model || "");
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [reasoning, setReasoning] = useState<ReasoningLevel>(
+    meetingProviders.reasoning || "",
+  );
+  const [baseUrlInput, setBaseUrlInput] = useState(meetingProviders.baseUrl || "");
+  const [labelInput, setLabelInput] = useState(meetingProviders.label || "");
   const [chatGPTAccountId, setChatGPTAccountId] = useState(
     meetingProviders.account || "",
   );
   const [chatGPTModelId, setChatGPTModelId] = useState(
-    meetingProviders.model || "",
+    meetingProviders.provider === "chatgpt" ? meetingProviders.model || "" : "",
+  );
+  const [antigravityModelId, setAntigravityModelId] = useState(
+    meetingProviders.provider === "antigravity" ? meetingProviders.model || "" : "",
   );
   const [savingProvider, setSavingProvider] = useState(false);
   const [chatGPTBusy, setChatGPTBusy] = useState<"" | "signIn" | "refresh" | "signOut">("");
+  const [antigravityBusy, setAntigravityBusy] = useState<"" | "signIn" | "refresh" | "signOut">("");
   const [savingSkipConfirm, setSavingSkipConfirm] = useState(false);
 
   // Disclosures
@@ -74,15 +170,33 @@ export function NotesTab() {
   const [tplPrompt, setTplPrompt] = useState("");
   const [changingTemplates, setChangingTemplates] = useState(false);
 
+  // Sync saved provider fields only when the saved selection itself changes,
+  // so async Antigravity startup discovery doesn't reset in-progress edits.
   useEffect(() => {
-    setSelectedProvider(meetingProviders.provider || "");
-    setModelInput(meetingProviders.model || "");
+    const nextProvider = meetingProviders.provider || "";
+    setSelectedProvider(nextProvider);
+    setModelInput(
+      nextProvider && nextProvider !== "chatgpt" && nextProvider !== "antigravity"
+        ? meetingProviders.model || ""
+        : "",
+    );
+    setReasoning(meetingProviders.reasoning || "");
+    setBaseUrlInput(meetingProviders.baseUrl || "");
+    setLabelInput(meetingProviders.label || "");
     setChatGPTAccountId(meetingProviders.account || "");
-    setChatGPTModelId(meetingProviders.model || "");
+    setChatGPTModelId(
+      nextProvider === "chatgpt" ? meetingProviders.model || "" : "",
+    );
+    setAntigravityModelId(
+      nextProvider === "antigravity" ? meetingProviders.model || "" : "",
+    );
   }, [
     meetingProviders.provider,
     meetingProviders.model,
     meetingProviders.account,
+    meetingProviders.reasoning,
+    meetingProviders.baseUrl,
+    meetingProviders.label,
   ]);
 
   useEffect(() => {
@@ -93,9 +207,13 @@ export function NotesTab() {
     });
   }, [meetingPromptDefaults, settings.meetingPrompts]);
 
+  const category = categoryForProvider(selectedProvider);
   const activeProvider = providers.find((p) => p.id === selectedProvider);
   const isLocal = selectedProvider === "";
   const isChatGPT = selectedProvider === "chatgpt";
+  const isAntigravity = selectedProvider === "antigravity";
+  const isCustom = selectedProvider === "custom";
+
   const chatGPTAccounts = meetingProviders.chatGPTAccounts ?? [];
   const selectedAccount = chatGPTAccounts.find((a) => a.id === chatGPTAccountId);
   const accountModels = selectedAccount?.models ?? [];
@@ -103,33 +221,119 @@ export function NotesTab() {
     ? chatGPTModelId
     : accountModels[0]?.id || "";
 
-  const providerBusy =
-    savingProvider || Boolean(chatGPTBusy) || Boolean(meetingSummary.busy);
+  const antigravity = meetingProviders.antigravity;
+  const antigravityModels = antigravity?.models ?? [];
+  const selectedAntigravityModelObj = useMemo(() => {
+    if (!antigravityModels.length) return undefined;
+    return (
+      antigravityModels.find(
+        (m) =>
+          m.id === antigravityModelId ||
+          Object.values(m.variants ?? {}).includes(antigravityModelId),
+      ) ?? antigravityModels[0]
+    );
+  }, [antigravityModels, antigravityModelId]);
+  const resolvedAntigravityModel = selectedAntigravityModelObj?.id || "";
 
-  const cleanupStatus = cleanupModel
-    ? modelInventory.states?.[cleanupModel.id]
-    : undefined;
-  const cleanupInstalled = Boolean(cleanupStatus?.path);
+  const reasoningOptions = useMemo(
+    () =>
+      isLocal
+        ? []
+        : reasoningOptionsFor(
+            selectedProvider,
+            selectedAntigravityModelObj?.variants,
+            selectedAntigravityModelObj?.supportsEffort,
+          ),
+    [
+      isLocal,
+      selectedProvider,
+      selectedAntigravityModelObj?.variants,
+      selectedAntigravityModelObj?.supportsEffort,
+    ],
+  );
+
+  const effectiveReasoning: ReasoningLevel = reasoningOptions.some(
+    (opt) => opt.value === reasoning,
+  )
+    ? reasoning
+    : "";
+
+  const providerBusy =
+    savingProvider ||
+    Boolean(chatGPTBusy) ||
+    Boolean(antigravityBusy) ||
+    Boolean(meetingSummary.busy);
+
+  const modelStatuses = getModelStatuses(modelInventory);
+  const cleanupStatus = cleanupModel ? modelStatuses[cleanupModel.id] : undefined;
+  const cleanupInstalled = isModelReady(cleanupStatus);
   const cleanupTransfer =
-    cleanupModel && modelInventory.download?.id === cleanupModel.id
+    cleanupModel &&
+    Boolean(modelInventory.download?.id) &&
+    modelInventory.download?.id === cleanupModel.id
       ? modelInventory.download
       : null;
 
   const handleSelectProvider = (nextId: string) => {
     setSelectedProvider(nextId);
     setApiKeyInput("");
-    setModelInput(nextId === meetingProviders.provider ? meetingProviders.model || "" : "");
+    if (nextId === meetingProviders.provider) {
+      setModelInput(
+        nextId && nextId !== "chatgpt" && nextId !== "antigravity"
+          ? meetingProviders.model || ""
+          : "",
+      );
+      setReasoning(meetingProviders.reasoning || "");
+      setBaseUrlInput(meetingProviders.baseUrl || "");
+      setLabelInput(meetingProviders.label || "");
+      if (nextId === "antigravity") {
+        setAntigravityModelId(meetingProviders.model || "");
+      }
+      if (nextId === "chatgpt") {
+        setChatGPTModelId(meetingProviders.model || "");
+      }
+    } else {
+      setModelInput("");
+      setReasoning("");
+      if (nextId !== "custom") {
+        setBaseUrlInput("");
+        setLabelInput("");
+      }
+    }
+  };
+
+  const handleSelectCategory = (nextCat: ProviderCategory) => {
+    if (nextCat === category) return;
+    if (nextCat === "local") {
+      handleSelectProvider("");
+    } else if (nextCat === "plan") {
+      const savedIsPlan = categoryForProvider(meetingProviders.provider || "") === "plan";
+      const fallback = planProviders[0]?.id || "chatgpt";
+      handleSelectProvider(savedIsPlan ? meetingProviders.provider! : fallback);
+    } else {
+      const savedIsApi = categoryForProvider(meetingProviders.provider || "") === "api";
+      const fallback = apiProviders[0]?.id || "openai";
+      handleSelectProvider(savedIsApi ? meetingProviders.provider! : fallback);
+    }
   };
 
   const handleSaveProvider = async () => {
     if (providerBusy) return;
     setSavingProvider(true);
     try {
+      const chosenModel = isChatGPT
+        ? resolvedChatGPTModel
+        : isAntigravity
+          ? resolvedAntigravityModel
+          : modelInput.trim();
       const result = await bridge.rpc<MeetingProvidersState>("meetingProvider", {
         provider: selectedProvider,
-        model: isChatGPT ? resolvedChatGPTModel : modelInput.trim(),
-        key: isChatGPT ? "" : apiKeyInput,
+        model: isLocal ? "" : chosenModel,
+        key: isChatGPT || isAntigravity || isLocal ? "" : apiKeyInput,
         account: isChatGPT ? chatGPTAccountId : "",
+        reasoning: isLocal ? "" : effectiveReasoning,
+        baseUrl: isCustom ? baseUrlInput.trim() : "",
+        label: isCustom ? labelInput.trim() : "",
       });
       if (result) {
         useTalaStore.setState({ meetingProviders: result });
@@ -144,7 +348,7 @@ export function NotesTab() {
   };
 
   const handleRemoveKey = async () => {
-    if (!activeProvider?.hasKey || providerBusy) return;
+    if (!activeProvider?.hasKey || providerBusy || isChatGPT || isAntigravity) return;
     if (
       !window.confirm(
         `Remove the saved ${activeProvider.name} API key from Tala?`,
@@ -205,6 +409,33 @@ export function NotesTab() {
       }
     } finally {
       setChatGPTBusy("");
+    }
+  };
+
+  const handleAntigravityAction = async (
+    operation: "signIn" | "refresh" | "signOut",
+  ) => {
+    if (providerBusy) return;
+    setAntigravityBusy(operation);
+    try {
+      const result = await bridge.rpc<MeetingProvidersState>(
+        "antigravityAccount",
+        { operation },
+      );
+      if (result) {
+        useTalaStore.setState({ meetingProviders: result });
+        if (operation === "signOut") pushToast("Signed out of Google Antigravity");
+        else if (operation === "signIn") pushToast("Google Antigravity connected");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/context cancel+ed/i.test(msg)) {
+        pushToast("Google Antigravity sign-in canceled");
+      } else {
+        setError(err);
+      }
+    } finally {
+      setAntigravityBusy("");
     }
   };
 
@@ -309,7 +540,19 @@ export function NotesTab() {
     providerBusy ||
     (isChatGPT
       ? !selectedAccount?.authorized || !resolvedChatGPTModel
-      : Boolean(activeProvider) && !activeProvider?.hasKey && !apiKeyInput.trim());
+      : isAntigravity
+        ? !antigravity?.installed ||
+          !antigravity?.signedIn ||
+          !resolvedAntigravityModel
+        : isCustom
+          ? !baseUrlInput.trim() ||
+            !modelInput.trim() ||
+            (!activeProvider?.hasKey &&
+              !apiKeyInput.trim() &&
+              !isLocalhostUrl(baseUrlInput))
+          : Boolean(activeProvider) &&
+            !activeProvider?.hasKey &&
+            !apiKeyInput.trim());
 
   const promptsDirty =
     (promptDraft.documentStyle || "") !== (savedPrompts.documentStyle || "") ||
@@ -318,40 +561,84 @@ export function NotesTab() {
 
   const customTemplates = settings.customTemplates ?? [];
 
+  const apiProviderHint =
+    selectedProvider === "openai"
+      ? "Pay-as-you-go API key (separate from ChatGPT subscriptions)."
+      : selectedProvider === "gemini"
+        ? "API key from Google AI Studio."
+        : selectedProvider === "anthropic"
+          ? "API key from Anthropic Console."
+          : selectedProvider === "custom"
+            ? "Any OpenAI-compatible API (OpenRouter, Groq, DeepSeek, Mistral, local server)."
+            : "";
+
   return (
     <div className="flex flex-col gap-5">
       {/* Provider picker */}
       <div className="flex flex-col gap-2">
-        <div className="px-0.5 text-[12px] font-semibold text-[var(--ink-secondary)]">
-          Enhancement Provider
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <span className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+            Enhancement Provider
+          </span>
+          <SegmentedControl<ProviderCategory>
+            layoutId="settings-provider-category"
+            size="xs"
+            ariaLabel="Provider category"
+            value={category}
+            onChange={handleSelectCategory}
+            options={CATEGORY_OPTIONS}
+          />
         </div>
 
         <div className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] divide-y divide-[var(--line)]">
-          {/* Single Provider select */}
-          <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <label
-              htmlFor="settings-provider-select"
-              className="shrink-0 text-[13px] font-medium text-[var(--ink)]"
-            >
-              Provider
-            </label>
-            <select
-              id="settings-provider-select"
-              value={selectedProvider}
-              disabled={providerBusy}
-              onChange={(e) => handleSelectProvider(e.target.value)}
-              className="w-full min-w-0 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50 sm:max-w-[280px]"
-            >
-              <option value="">
-                Local · {cleanupModel?.name || "Qwen3.5 4B Q4"}
-              </option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Category-specific provider selector */}
+          {category === "plan" && (
+            <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <label
+                htmlFor="settings-provider-select"
+                className="shrink-0 text-[13px] font-medium text-[var(--ink)]"
+              >
+                Plan
+              </label>
+              <select
+                id="settings-provider-select"
+                value={selectedProvider}
+                disabled={providerBusy}
+                onChange={(e) => handleSelectProvider(e.target.value)}
+                className="w-full min-w-0 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50 sm:max-w-[280px]"
+              >
+                {planProviders.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {category === "api" && (
+            <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <label
+                htmlFor="settings-provider-select"
+                className="shrink-0 text-[13px] font-medium text-[var(--ink)]"
+              >
+                API provider
+              </label>
+              <select
+                id="settings-provider-select"
+                value={selectedProvider}
+                disabled={providerBusy}
+                onChange={(e) => handleSelectProvider(e.target.value)}
+                className="w-full min-w-0 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none transition-colors focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50 sm:max-w-[280px]"
+              >
+                {apiProviders.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Active provider configuration */}
           <div className="flex flex-col gap-3 p-3.5">
@@ -483,10 +770,10 @@ export function NotesTab() {
                   {chatGPTBusy === "signIn"
                     ? "Finish signing in in your browser…"
                     : selectedAccount?.authorized
-                      ? "ChatGPT plan usage is enabled for this account."
+                      ? "ChatGPT plan usage is enabled for this account (separate from OpenAI API keys)."
                       : selectedAccount?.signedIn
                         ? "Allow ChatGPT plan usage to enhance notes."
-                        : "Use an eligible ChatGPT plan. Recording stays on this Mac."}
+                        : "Use an eligible ChatGPT Plus, Pro, or Business plan. Separate from OpenAI API keys."}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -549,8 +836,204 @@ export function NotesTab() {
               </div>
             )}
 
-            {activeProvider && !isChatGPT && (
+            {isAntigravity && (
               <div className="flex flex-col gap-3">
+                <p className="m-0 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                  Uses your Google account through the official local Antigravity CLI
+                  (<code className="rounded bg-[var(--bg)] px-1 font-mono text-[11.5px]">agy</code>).
+                  Tala never reads your Google credentials.
+                </p>
+
+                {!antigravity?.installed ? (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="text-[12.5px] font-medium text-[var(--ink)]">
+                      Antigravity CLI (agy) not detected
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => bridge.fire("openAntigravityDocs")}
+                        className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--line-strong)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                      >
+                        Install Antigravity
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={providerBusy}
+                        onClick={() => void handleAntigravityAction("refresh")}
+                        className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-45 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${antigravityBusy === "refresh" ? "animate-spin" : ""}`}
+                        />
+                        Recheck
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectProvider("gemini")}
+                        className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        Use Gemini API key instead
+                      </button>
+                    </div>
+                  </div>
+                ) : !antigravity.signedIn ? (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="text-[12px] text-[var(--ink-secondary)]">
+                      {antigravityBusy === "signIn"
+                        ? "Finish signing in with Google in your browser…"
+                        : "Signed out · Sign in to link your Google AI plan via agy."}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={providerBusy}
+                        onClick={() => void handleAntigravityAction("signIn")}
+                        className="rounded-[7px] border border-[var(--line-strong)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-45 cursor-pointer"
+                      >
+                        Sign in with Google
+                      </button>
+                      {antigravityBusy === "signIn" && (
+                        <button
+                          type="button"
+                          onClick={() => bridge.fire("cancelAntigravityConnection")}
+                          className="rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={providerBusy}
+                        onClick={() => void handleAntigravityAction("refresh")}
+                        className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-45 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${antigravityBusy === "refresh" ? "animate-spin" : ""}`}
+                        />
+                        Recheck
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                          Account
+                        </span>
+                        <div className="flex h-[32px] items-center truncate rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 text-[12.5px] text-[var(--ink)]">
+                          {antigravity.account || "Signed in"}
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor="settings-antigravity-model"
+                          className="text-[12px] font-medium text-[var(--ink-secondary)]"
+                        >
+                          Model
+                        </label>
+                        <select
+                          id="settings-antigravity-model"
+                          value={resolvedAntigravityModel}
+                          disabled={providerBusy || antigravityModels.length === 0}
+                          onChange={(e) => setAntigravityModelId(e.target.value)}
+                          className="w-full rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
+                        >
+                          {antigravityModels.length === 0 ? (
+                            <option value="">No models available</option>
+                          ) : (
+                            antigravityModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    {antigravity.error && (
+                      <div className="text-[12px] text-[var(--danger)]">
+                        {antigravity.error}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={providerBusy}
+                        onClick={() => void handleAntigravityAction("refresh")}
+                        className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-45 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${antigravityBusy === "refresh" ? "animate-spin" : ""}`}
+                        />
+                        Refresh models
+                      </button>
+                      <button
+                        type="button"
+                        disabled={providerBusy}
+                        onClick={() => void handleAntigravityAction("signOut")}
+                        className="rounded-[7px] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] disabled:opacity-45 cursor-pointer"
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeProvider && category === "api" && (
+              <div className="flex flex-col gap-3">
+                {apiProviderHint && (
+                  <p className="m-0 text-[12px] text-[var(--ink-muted)]">
+                    {apiProviderHint}
+                  </p>
+                )}
+
+                {isCustom && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="settings-provider-base-url"
+                        className="text-[12px] font-medium text-[var(--ink-secondary)]"
+                      >
+                        Base URL
+                      </label>
+                      <input
+                        id="settings-provider-base-url"
+                        value={baseUrlInput}
+                        disabled={providerBusy}
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        onChange={(e) => setBaseUrlInput(e.target.value)}
+                        placeholder="https://openrouter.ai/api/v1"
+                        className="w-full rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="settings-provider-label"
+                        className="text-[12px] font-medium text-[var(--ink-secondary)]"
+                      >
+                        Provider name (optional)
+                      </label>
+                      <input
+                        id="settings-provider-label"
+                        value={labelInput}
+                        disabled={providerBusy}
+                        maxLength={60}
+                        onChange={(e) => setLabelInput(e.target.value)}
+                        placeholder="e.g. OpenRouter, Groq"
+                        className="w-full rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="settings-provider-model"
@@ -564,9 +1047,13 @@ export function NotesTab() {
                     disabled={providerBusy}
                     autoCapitalize="off"
                     spellCheck={false}
-                    maxLength={128}
+                    maxLength={160}
                     onChange={(e) => setModelInput(e.target.value)}
-                    placeholder={activeProvider.defaultModel}
+                    placeholder={
+                      isCustom
+                        ? "e.g. openai/gpt-5.4-mini"
+                        : activeProvider.defaultModel
+                    }
                     className="w-full rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
                   />
                 </div>
@@ -593,16 +1080,43 @@ export function NotesTab() {
                     disabled={providerBusy}
                     autoComplete="off"
                     spellCheck={false}
-                    maxLength={2048}
+                    maxLength={4096}
                     onChange={(e) => setApiKeyInput(e.target.value)}
                     placeholder={
                       activeProvider.hasKey
                         ? "Enter a new key to replace it"
-                        : "Paste your provider API key"
+                        : isCustom && isLocalhostUrl(baseUrlInput)
+                          ? "Optional for localhost servers"
+                          : "Paste any API key"
                     }
                     className="w-full rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
                   />
                 </div>
+              </div>
+            )}
+
+            {/* Shared reasoning level control for Plans & API keys */}
+            {!isLocal && reasoningOptions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
+                <label
+                  htmlFor="settings-provider-reasoning"
+                  className="text-[12px] font-medium text-[var(--ink-secondary)]"
+                >
+                  Reasoning level
+                </label>
+                <select
+                  id="settings-provider-reasoning"
+                  value={effectiveReasoning}
+                  disabled={providerBusy}
+                  onChange={(e) => setReasoning(e.target.value as ReasoningLevel)}
+                  className="rounded-[7px] border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1 text-[12px] text-[var(--ink)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
+                >
+                  {reasoningOptions.map((opt) => (
+                    <option key={opt.value || "default"} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </div>
@@ -610,7 +1124,7 @@ export function NotesTab() {
           {/* Save provider footer */}
           <div className="flex items-center justify-between gap-2 px-3.5 py-2">
             <div>
-              {activeProvider?.hasKey && !isChatGPT && (
+              {activeProvider?.hasKey && category === "api" && (
                 <button
                   type="button"
                   disabled={providerBusy}

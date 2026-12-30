@@ -166,6 +166,12 @@ func meetingMarkdownPreview(publish func(string)) func(string) {
 	return meetingStringPreview("markdown", publish)
 }
 
+func extractPartialJSONString(content, field string) string {
+	var out string
+	meetingStringPreview(field, func(s string) { out = s })(content)
+	return out
+}
+
 // meetingStringPreview reads a top-level JSON string from cumulative stream output.
 func meetingStringPreview(field string, publish func(string)) func(string) {
 	if publish == nil {
@@ -177,6 +183,11 @@ func meetingStringPreview(field string, publish func(string)) func(string) {
 	return func(content string) {
 		if finished {
 			return
+		}
+		if len(content) < offset {
+			offset = 0
+			decoded.Reset()
+			finished = false
 		}
 		if offset == 0 {
 			offset = meetingStringOffset(content, field)
@@ -212,7 +223,19 @@ func meetingStringPreview(field string, publish func(string)) func(string) {
 }
 
 func meetingStringOffset(content, field string) int {
-	decoder := json.NewDecoder(strings.NewReader(content))
+	prefixLen := 0
+	for prefixLen < len(content) && strings.ContainsRune(" \r\n\t", rune(content[prefixLen])) {
+		prefixLen++
+	}
+	if strings.HasPrefix(content[prefixLen:], "```") {
+		nl := strings.IndexByte(content[prefixLen:], '\n')
+		if nl < 0 {
+			return 0
+		}
+		prefixLen += nl + 1
+	}
+	slice := content[prefixLen:]
+	decoder := json.NewDecoder(strings.NewReader(slice))
 	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
 		return 0
 	}
@@ -223,11 +246,11 @@ func meetingStringOffset(content, field string) int {
 		}
 		if key == field {
 			start := int(decoder.InputOffset())
-			rest := strings.TrimLeft(content[start:], " \r\n\t")
+			rest := strings.TrimLeft(slice[start:], " \r\n\t")
 			if rest, ok := strings.CutPrefix(rest, ":"); ok {
 				rest = strings.TrimLeft(rest, " \r\n\t")
 				if strings.HasPrefix(rest, "\"") {
-					return len(content) - len(rest) + 1
+					return prefixLen + len(slice) - len(rest) + 1
 				}
 			}
 			return 0

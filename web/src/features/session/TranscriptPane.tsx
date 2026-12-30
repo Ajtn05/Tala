@@ -221,7 +221,7 @@ export function TranscriptPane({ session, compact = false }: TranscriptPaneProps
       {/* Minimal icon toolbar */}
       <div
         className={`flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-[var(--line)] ${
-          compact ? "px-4 pt-3" : "pt-1"
+          compact ? "px-[clamp(16px,2.5vw,28px)] pt-[clamp(14px,2.2vh,22px)]" : "pt-1"
         }`}
       >
         <span className="text-[11.5px] font-medium text-[var(--ink-muted)] shrink-0">
@@ -419,7 +419,7 @@ export function TranscriptPane({ session, compact = false }: TranscriptPaneProps
       {/* Live Review Batch Bar */}
       {suggestionEntries.length > 1 && (
         <div
-          className={`mb-2.5 ${compact ? "mx-4" : ""} flex items-center justify-between gap-2 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] px-3 py-1.5 text-[11.5px]`}
+          className={`mb-2.5 ${compact ? "mx-[clamp(16px,2.5vw,28px)]" : ""} flex items-center justify-between gap-2 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] px-3 py-1.5 text-[11.5px]`}
         >
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)]">
             <Sparkles className="h-3 w-3 text-[var(--accent)]" />
@@ -446,7 +446,7 @@ export function TranscriptPane({ session, compact = false }: TranscriptPaneProps
 
       {/* Segments list */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto pb-28 ${compact ? "px-4" : ""}`}
+        className={`flex-1 min-h-0 overflow-y-auto pb-32 ${compact ? "px-[clamp(16px,2.5vw,28px)]" : ""}`}
         style={{ fontSize: `${fontSize}px`, lineHeight: 1.75 }}
       >
         {segments.length === 0 ? (

@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { Session } from "@/bridge/types";
 import { bridge } from "@/bridge/client";
+import type { Session } from "@/bridge/types";
 import { formatClock, formatShortDate, renderMarkdownToHTML } from "@/lib/format";
+import { isSessionTranscribing } from "@/lib/sessions";
 import { useTalaStore } from "@/store/useTalaStore";
 import { NotebookEditor } from "./NotebookEditor";
 
@@ -11,24 +12,47 @@ interface EnhancedViewProps {
 }
 
 export function EnhancedView({ session }: EnhancedViewProps) {
+  const jobs = useTalaStore((s) => s.jobs);
   const meetingSummary = useTalaStore((s) => s.meetingSummary);
   const meetingTemplates = useTalaStore((s) => s.meetingTemplates);
   const generatingSummaryIds = useTalaStore((s) => s.generatingSummaryIds);
   const enhancedDrafts = useTalaStore((s) => s.enhancedDrafts);
   const enhancedSaveErrors = useTalaStore((s) => s.enhancedSaveErrors);
   const summaryNotices = useTalaStore((s) => s.summaryNotices);
-  const cleanupModel = useTalaStore((s) => s.cleanupModel);
   const updateEnhancedDraft = useTalaStore((s) => s.updateEnhancedDraft);
   const discardEnhancedDraft = useTalaStore((s) => s.discardEnhancedDraft);
   const flushEnhancedNotes = useTalaStore((s) => s.flushEnhancedNotes);
   const enhanceMeeting = useTalaStore((s) => s.enhanceMeeting);
   const jumpToCitation = useTalaStore((s) => s.jumpToCitation);
-  const openSettings = useTalaStore((s) => s.openSettings);
-  const pushToast = useTalaStore((s) => s.pushToast);
 
-  const [citationsExpanded, setCitationsExpanded] = useState(true);
-  const [downloadingModel, setDownloadingModel] = useState(false);
+  const [citationsExpanded, setCitationsExpanded] = useState(false);
 
+  useEffect(() => {
+    setCitationsExpanded(false);
+  }, [session.id]);
+
+  const handleStreamingLinkClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const anchor = target?.closest("a");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    if (!/^https?:\/\//i.test(href)) return;
+    try {
+      const parsed = new URL(href);
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        e.preventDefault();
+        void bridge.rpc("openSignIn", { url: href, browser: "other" });
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  };
+
+  const isTranscribing = isSessionTranscribing(session, jobs);
   const isStreaming = Boolean(
     meetingSummary.busy && meetingSummary.sessionId === session.id,
   );
@@ -50,25 +74,13 @@ export function EnhancedView({ session }: EnhancedViewProps) {
     return renderMarkdownToHTML(meetingSummary.preview);
   }, [isStreaming, meetingSummary.preview]);
 
-  const handleDownloadModel = async () => {
-    if (!cleanupModel) return;
-    setDownloadingModel(true);
-    try {
-      await bridge.rpc("downloadModel", cleanupModel.id);
-      pushToast(`Downloading ${cleanupModel.name}`);
-    } catch {
-      openSettings("models");
-    } finally {
-      setDownloadingModel(false);
-    }
-  };
-
   // State 1: Live streaming enhancement preview
   if (isStreaming || (isGenerating && !enhancedText)) {
     if (streamingHtml) {
       return (
         <div
           className="tala-prose selectable opacity-90"
+          onClick={handleStreamingLinkClick}
           dangerouslySetInnerHTML={{ __html: streamingHtml }}
         />
       );
@@ -82,50 +94,16 @@ export function EnhancedView({ session }: EnhancedViewProps) {
     );
   }
 
-  // State 2: Calm left-aligned empty prompt
+  // State 2: Quiet empty fallback (no redundant Enhance button; enhancement lives in the dock)
   if (!enhancedText.trim()) {
-    const needsSetup = !meetingSummary.ready && !meetingSummary.provider;
     return (
-      <div className="pt-2 space-y-3">
+      <div className="pt-2 space-y-2">
         <p className="text-[14px] text-[var(--ink-secondary)]">
-          Enhance your notes with the transcript.
+          No enhanced notes yet.
         </p>
-
         {notice && (
           <p className="text-[12.5px] text-[var(--ink-muted)]">{notice}</p>
         )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          {needsSetup ? (
-            <>
-              <button
-                type="button"
-                onClick={() => openSettings("notes")}
-                className="inline-flex h-8 items-center rounded-[7px] bg-[var(--primary)] px-3.5 text-[12.5px] font-semibold text-[var(--primary-ink)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
-              >
-                Set up AI
-              </button>
-              {cleanupModel && (
-                <button
-                  type="button"
-                  disabled={downloadingModel}
-                  onClick={() => void handleDownloadModel()}
-                  className="text-[12.5px] text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:underline transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {downloadingModel ? "Starting download…" : "Download local model"}
-                </button>
-              )}
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void enhanceMeeting(session.id, defaultTemplateId)}
-              className="inline-flex h-8 items-center rounded-[7px] bg-[var(--primary)] px-3.5 text-[12.5px] font-semibold text-[var(--primary-ink)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              Enhance
-            </button>
-          )}
-        </div>
       </div>
     );
   }
@@ -144,8 +122,14 @@ export function EnhancedView({ session }: EnhancedViewProps) {
               Out of date ·{" "}
               <button
                 type="button"
+                disabled={isTranscribing}
+                title={
+                  isTranscribing
+                    ? "Available once transcription finishes"
+                    : "Re-enhance notes with the latest transcript"
+                }
                 onClick={() => void enhanceMeeting(session.id, defaultTemplateId)}
-                className="font-medium underline hover:opacity-80 cursor-pointer"
+                className="font-medium underline hover:opacity-80 disabled:opacity-45 disabled:no-underline disabled:cursor-not-allowed cursor-pointer"
               >
                 Re-enhance
               </button>
@@ -180,6 +164,7 @@ export function EnhancedView({ session }: EnhancedViewProps) {
         <div>
           <button
             type="button"
+            aria-expanded={citationsExpanded}
             onClick={() => setCitationsExpanded((v) => !v)}
             className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-secondary)] transition-colors cursor-pointer"
           >

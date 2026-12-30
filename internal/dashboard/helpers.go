@@ -45,3 +45,25 @@ func openSignIn(raw, browser string) error {
 	}
 	return nil
 }
+
+func systemSettingsURL(pane string) (string, error) {
+	switch pane {
+	case "fullDiskAccess":
+		return "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles", nil
+	default:
+		return "", fmt.Errorf("unsupported system settings pane: %s", pane)
+	}
+}
+
+func openSystemSettings(pane string) error {
+	target, err := systemSettingsURL(pane)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "/usr/bin/open", target).Run(); err != nil {
+		return fmt.Errorf("could not open System Settings: %w", err)
+	}
+	return nil
+}

@@ -147,6 +147,9 @@ func (c *Controller) configure(update func(models.Settings) models.Settings) err
 	s.DefaultModel, s.AskModel = old.DefaultModel, old.AskModel
 	s.LiveReview, s.LiveReviewModel = old.LiveReview, old.LiveReviewModel
 	s.MeetingProvider, s.MeetingModel, s.MeetingAccount = old.MeetingProvider, old.MeetingModel, old.MeetingAccount
+	s.MeetingReasoning = old.MeetingReasoning
+	s.MeetingBaseURL = old.MeetingBaseURL
+	s.MeetingProviderLabel = old.MeetingProviderLabel
 	s.MeetingPrompts = old.MeetingPrompts
 	s.CustomTemplates = old.CustomTemplates
 	s.SkipCloudConfirm = old.SkipCloudConfirm

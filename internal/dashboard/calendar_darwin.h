@@ -2,7 +2,7 @@
 #define TALA_CALENDAR_DARWIN_H
 
 char *calendarStatusJSON(void);
-char *calendarRequestAccessJSON(void);
-char *calendarUpcomingJSON(void);
+char *calendarRequestAccessJSON(int lookaheadDays);
+char *calendarUpcomingJSON(int lookaheadDays);
 
 #endif

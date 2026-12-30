@@ -1,8 +1,6 @@
 import type { MouseEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Pin, Search, Settings } from "lucide-react";
 import { bridge } from "@/bridge/client";
-import { quick } from "@/design/motion";
 import { IconButton } from "@/design/primitives";
 import { useTalaStore } from "@/store/useTalaStore";
 
@@ -44,29 +42,22 @@ export function Titlebar() {
     <header
       onMouseDown={handleMouseDown}
       onDoubleClick={handleDoubleClick}
-      className="relative z-30 flex h-[40px] w-full shrink-0 items-center justify-between border-b border-[var(--line)] bg-[var(--bg)] pl-[78px] pr-3 select-none"
+      className="relative z-30 flex h-[40px] w-full shrink-0 items-center justify-between border-b border-[var(--line)] bg-[var(--bg)] pl-[90px] pr-3 select-none"
     >
-      {/* Left slot: Empty on Home, quiet Back button in Session */}
+      {/* Left slot: Back button when viewing a session */}
       <div className="flex min-w-0 items-center">
-        <AnimatePresence initial={false}>
-          {activeView === "session" && (
-            <motion.button
-              key="back"
-              type="button"
-              initial={{ opacity: 0, x: -4 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -4 }}
-              transition={quick}
-              onClick={goHome}
-              aria-label="Back to Home"
-              title="Home · Esc"
-              className="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] cursor-pointer"
-            >
-              <ArrowLeft className="h-[14px] w-[14px]" strokeWidth={1.85} />
-              <span>Back</span>
-            </motion.button>
-          )}
-        </AnimatePresence>
+        {activeView === "session" && (
+          <button
+            type="button"
+            onClick={goHome}
+            aria-label="Back to Home"
+            title="Home · Esc"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] cursor-pointer"
+          >
+            <ArrowLeft className="h-[14px] w-[14px]" strokeWidth={1.85} />
+            <span>Back</span>
+          </button>
+        )}
       </div>
 
       {/* Centered classic Tala 5-bar waveform SVG + wordmark across every view */}

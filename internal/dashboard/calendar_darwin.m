@@ -90,22 +90,29 @@ static BOOL currentUserDeclinedEvent(EKEvent *event) {
     return NO;
 }
 
-static NSArray *upcomingEventsArray(void) {
+static NSInteger normalizedLookaheadDays(int days) {
+    if (days <= 0) return 1;
+    if (days > 30) return 30;
+    return (NSInteger)days;
+}
+
+static NSArray *upcomingEventsArray(int lookaheadDays) {
     if (!isCalendarAuthorized()) return @[];
     EKEventStore *store = sharedEventStore();
     NSDate *now = [NSDate date];
     NSDate *startDate = [now dateByAddingTimeInterval:-15.0 * 60.0];
     NSCalendar *calendar = [NSCalendar currentCalendar];
     NSDate *startOfToday = [calendar startOfDayForDate:now];
-    NSDate *endOfToday = [calendar dateByAddingUnit:NSCalendarUnitDay value:1 toDate:startOfToday options:0];
-    if (!endOfToday) {
-        endOfToday = [now dateByAddingTimeInterval:24.0 * 3600.0];
+    NSInteger days = normalizedLookaheadDays(lookaheadDays);
+    NSDate *endDate = [calendar dateByAddingUnit:NSCalendarUnitDay value:days toDate:startOfToday options:0];
+    if (!endDate) {
+        endDate = [now dateByAddingTimeInterval:(double)days * 24.0 * 3600.0];
     }
-    if ([endOfToday compare:startDate] != NSOrderedDescending) {
+    if ([endDate compare:startDate] != NSOrderedDescending) {
         return @[];
     }
 
-    NSPredicate *predicate = [store predicateForEventsWithStartDate:startDate endDate:endOfToday calendars:nil];
+    NSPredicate *predicate = [store predicateForEventsWithStartDate:startDate endDate:endDate calendars:nil];
     NSArray<EKEvent *> *rawEvents = [store eventsMatchingPredicate:predicate];
     NSMutableArray<EKEvent *> *filtered = [NSMutableArray array];
     for (EKEvent *event in rawEvents) {
@@ -113,6 +120,7 @@ static NSArray *upcomingEventsArray(void) {
         if (event.status == EKEventStatusCanceled) continue;
         if (currentUserDeclinedEvent(event)) continue;
         if (event.endDate && [event.endDate compare:startDate] == NSOrderedAscending) continue;
+        if (event.startDate && [event.startDate compare:endDate] != NSOrderedAscending) continue;
         [filtered addObject:event];
     }
 
@@ -157,7 +165,7 @@ char *calendarStatusJSON(void) {
     }
 }
 
-char *calendarRequestAccessJSON(void) {
+char *calendarRequestAccessJSON(int lookaheadDays) {
     @autoreleasepool {
         EKEventStore *store = sharedEventStore();
         EKAuthorizationStatus current = [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent];
@@ -184,14 +192,14 @@ char *calendarRequestAccessJSON(void) {
         EKAuthorizationStatus updated = [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent];
         NSDictionary *payload = @{
             @"status": authorizationStatusString(updated),
-            @"events": upcomingEventsArray(),
+            @"events": upcomingEventsArray(lookaheadDays),
         };
         return dupJSONObject(payload, "{\"status\":\"notDetermined\",\"events\":[]}");
     }
 }
 
-char *calendarUpcomingJSON(void) {
+char *calendarUpcomingJSON(int lookaheadDays) {
     @autoreleasepool {
-        return dupJSONObject(upcomingEventsArray(), "[]");
+        return dupJSONObject(upcomingEventsArray(lookaheadDays), "[]");
     }
 }

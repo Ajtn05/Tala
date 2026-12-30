@@ -34,16 +34,65 @@ var meetingCloudClient = &http.Client{
 	},
 }
 
+func openAIReasoningEffort(level string) string {
+	if level == "off" {
+		return "none"
+	}
+	return level
+}
+
+func customChatCompletionsURL(baseURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.HasSuffix(trimmed, "/chat/completions") {
+		return trimmed
+	}
+	return trimmed + "/chat/completions"
+}
+
 func cloudMeetingCompletion(client *http.Client, target meetingTarget, key string) meetingCompletion {
 	provider, _ := lookupMeetingProvider(target.Provider)
 	return func(ctx context.Context, name, instructions, evidence string, schema map[string]any, preview func(string)) (string, error) {
 		switch provider.ID {
 		case "gemini":
-			config := map[string]any{
-				"responseMimeType": "application/json", "responseJsonSchema": cloudMeetingSchema(schema), "maxOutputTokens": 8192,
+			maxTokens := 8192
+			if target.Reasoning == "medium" || target.Reasoning == "high" || target.Reasoning == "xhigh" {
+				maxTokens = 16384
 			}
-			if target.Model == "gemini-3.8-flash" {
-				config["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
+			config := map[string]any{
+				"responseMimeType": "application/json", "responseJsonSchema": cloudMeetingSchema(schema), "maxOutputTokens": maxTokens,
+			}
+			if target.Reasoning == "" {
+				if target.Model == "gemini-3.8-flash" {
+					config["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
+				}
+			} else if strings.HasPrefix(target.Model, "gemini-2.5") {
+				budget := 0
+				switch target.Reasoning {
+				case "off":
+					budget = 0
+				case "low":
+					budget = 1024
+				case "medium":
+					budget = 4096
+				case "high":
+					budget = 16384
+				case "xhigh":
+					budget = 24576
+				}
+				config["thinkingConfig"] = map[string]int{"thinkingBudget": budget}
+			} else {
+				level := "LOW"
+				switch target.Reasoning {
+				case "off":
+					level = "MINIMAL"
+				case "low":
+					level = "LOW"
+				case "medium":
+					level = "MEDIUM"
+				case "high", "xhigh":
+					level = "HIGH"
+				}
+				config["thinkingConfig"] = map[string]string{"thinkingLevel": level}
 			}
 			payload := map[string]any{
 				"systemInstruction": map[string]any{"parts": []map[string]string{{"text": instructions}}},
@@ -55,20 +104,57 @@ func cloudMeetingCompletion(client *http.Client, target meetingTarget, key strin
 				return sendGeminiMeeting(client, req)
 			}, endpoint, provider.Name, map[string]string{"x-goog-api-key": key}, payload, geminiMeetingEvent, preview)
 		case "openai":
+			maxTokens := 8192
+			if target.Reasoning == "medium" || target.Reasoning == "high" || target.Reasoning == "xhigh" {
+				maxTokens = 16384
+			}
 			payload := map[string]any{
 				"model": target.Model, "messages": chatMeetingMessages(instructions, evidence), "stream": true,
-				"max_completion_tokens": 8192, "response_format": chatMeetingFormat(name, strictMeetingSchema(cloudMeetingSchema(schema))),
+				"max_completion_tokens": maxTokens, "response_format": chatMeetingFormat(name, strictMeetingSchema(cloudMeetingSchema(schema))),
+			}
+			if target.Reasoning != "" {
+				payload["reasoning_effort"] = openAIReasoningEffort(target.Reasoning)
 			}
 			return postMeeting(ctx, client.Do, "https://api.openai.com/v1/chat/completions", provider.Name,
 				map[string]string{"Authorization": "Bearer " + key}, payload, chatMeetingEvent, preview)
 		case "anthropic":
+			maxTokens := 4096
+			if target.Reasoning == "medium" || target.Reasoning == "high" || target.Reasoning == "xhigh" {
+				maxTokens = 16384
+			}
+			outputConfig := map[string]any{"format": map[string]any{"type": "json_schema", "schema": cloudMeetingSchema(schema)}}
+			if target.Reasoning != "" && target.Reasoning != "off" {
+				effort := target.Reasoning
+				if effort == "xhigh" {
+					effort = "max"
+				}
+				outputConfig["effort"] = effort
+			}
 			payload := map[string]any{
-				"model": target.Model, "system": instructions, "max_tokens": 4096, "stream": true,
+				"model": target.Model, "system": instructions, "max_tokens": maxTokens, "stream": true,
 				"messages":      []map[string]string{{"role": "user", "content": evidence}},
-				"output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": cloudMeetingSchema(schema)}},
+				"output_config": outputConfig,
 			}
 			return postMeeting(ctx, client.Do, "https://api.anthropic.com/v1/messages", provider.Name,
 				map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01"}, payload, claudeMeetingEvents(), preview)
+		case "custom":
+			maxTokens := 8192
+			if target.Reasoning == "medium" || target.Reasoning == "high" || target.Reasoning == "xhigh" {
+				maxTokens = 16384
+			}
+			payload := map[string]any{
+				"model": target.Model, "messages": chatMeetingMessages(instructions, evidence), "stream": true,
+				"max_completion_tokens": maxTokens, "response_format": chatMeetingFormat(name, strictMeetingSchema(cloudMeetingSchema(schema))),
+			}
+			if target.Reasoning != "" {
+				payload["reasoning_effort"] = openAIReasoningEffort(target.Reasoning)
+			}
+			var headers map[string]string
+			if key != "" {
+				headers = map[string]string{"Authorization": "Bearer " + key}
+			}
+			return postMeeting(ctx, client.Do, customChatCompletionsURL(target.BaseURL), customDisplayName(target),
+				headers, payload, chatMeetingEvent, preview)
 		default:
 			return "", errors.New("choose an available meeting notes provider")
 		}

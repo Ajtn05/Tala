@@ -94,7 +94,7 @@ export function HomeView() {
 
   return (
     <div className="relative h-full overflow-y-auto">
-      <div className="max-w-[820px] mx-auto px-6 pt-5 pb-24 space-y-5">
+      <div className="max-w-[820px] mx-auto px-[clamp(20px,4.5vw,48px)] pt-5 pb-24 space-y-5">
         <CaptureBar />
 
         <AnimatePresence initial={false}>

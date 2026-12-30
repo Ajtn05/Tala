@@ -439,6 +439,15 @@ textarea,
   color: var(--ink);
   font-size: 15px;
   line-height: 1.7;
+  overflow-wrap: break-word;
+}
+
+.tala-prose > :first-child {
+  margin-top: 0;
+}
+
+.tala-prose > :last-child {
+  margin-bottom: 0;
 }
 
 .tala-prose p {
@@ -449,9 +458,29 @@ textarea,
   margin-bottom: 0;
 }
 
+.tala-prose strong,
+.tala-prose b {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.tala-prose em,
+.tala-prose i {
+  font-style: italic;
+}
+
+.tala-prose del,
+.tala-prose s {
+  text-decoration: line-through;
+  color: var(--ink-secondary);
+}
+
 .tala-prose h1,
 .tala-prose h2,
-.tala-prose h3 {
+.tala-prose h3,
+.tala-prose h4,
+.tala-prose h5,
+.tala-prose h6 {
   font-weight: 660;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -461,7 +490,10 @@ textarea,
 
 .tala-prose h1:first-child,
 .tala-prose h2:first-child,
-.tala-prose h3:first-child {
+.tala-prose h3:first-child,
+.tala-prose h4:first-child,
+.tala-prose h5:first-child,
+.tala-prose h6:first-child {
   margin-top: 0.2em;
 }
 
@@ -477,6 +509,22 @@ textarea,
   font-size: 1.02em;
 }
 
+.tala-prose h4 {
+  font-size: 0.98em;
+  font-weight: 650;
+}
+
+.tala-prose h5 {
+  font-size: 0.94em;
+  font-weight: 640;
+}
+
+.tala-prose h6 {
+  font-size: 0.9em;
+  font-weight: 640;
+  color: var(--ink-secondary);
+}
+
 .tala-prose ul,
 .tala-prose ol {
   margin: 0.25em 0 0.65em;
@@ -489,12 +537,30 @@ textarea,
 
 .tala-prose ul ul {
   list-style-type: circle;
-  margin-top: 0.2em;
-  margin-bottom: 0.2em;
+  margin-top: 0.16em;
+  margin-bottom: 0.16em;
+}
+
+.tala-prose ul ul ul {
+  list-style-type: square;
 }
 
 .tala-prose ol {
   list-style-type: decimal;
+}
+
+.tala-prose ol ol {
+  list-style-type: lower-alpha;
+  margin-top: 0.16em;
+  margin-bottom: 0.16em;
+}
+
+.tala-prose ul ul,
+.tala-prose ul ol,
+.tala-prose ol ul,
+.tala-prose ol ol {
+  margin-top: 0.16em;
+  margin-bottom: 0.16em;
 }
 
 .tala-prose li {
@@ -503,6 +569,56 @@ textarea,
 
 .tala-prose li p {
   margin: 0;
+}
+
+.tala-prose li > p + p {
+  margin-top: 0.35em;
+}
+
+.tala-prose ul.tala-task-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.tala-prose li.tala-task-item {
+  position: relative;
+  padding-left: 1.65em;
+  margin: 0.28em 0;
+}
+
+.tala-prose li.tala-task-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.28em;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+  box-sizing: border-box;
+}
+
+.tala-prose li.tala-task-item[data-checked="true"] {
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+}
+
+.tala-prose li.tala-task-item[data-checked="true"]::before {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.tala-prose li.tala-task-item[data-checked="true"]::after {
+  content: "";
+  position: absolute;
+  left: 3.5px;
+  top: calc(0.28em + 3.5px);
+  width: 7px;
+  height: 4px;
+  border-left: 1.7px solid var(--primary-ink);
+  border-bottom: 1.7px solid var(--primary-ink);
+  transform: rotate(-45deg);
 }
 
 .tala-prose ul[data-type="taskList"] {
@@ -575,6 +691,7 @@ textarea,
   background: var(--surface-soft);
   padding: 0.12em 0.36em;
   border-radius: 5px;
+  overflow-wrap: anywhere;
 }
 
 .tala-prose pre {
@@ -584,11 +701,55 @@ textarea,
   padding: 12px 14px;
   overflow-x: auto;
   margin: 0.7em 0;
+  font-size: 0.88em;
+  line-height: 1.55;
+  max-width: 100%;
+  white-space: pre;
 }
 
 .tala-prose pre code {
   background: transparent;
   padding: 0;
+  overflow-wrap: normal;
+}
+
+.tala-prose .tala-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.7em 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.tala-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.tala-prose thead {
+  background: var(--surface-soft);
+}
+
+.tala-prose th {
+  text-align: left;
+  font-weight: 650;
+  color: var(--ink);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.tala-prose td {
+  padding: 6.5px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--ink);
+}
+
+.tala-prose tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .tala-prose a {
@@ -597,6 +758,7 @@ textarea,
   text-decoration-color: var(--accent-ring);
   text-underline-offset: 2px;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
 .tala-prose hr {
@@ -611,6 +773,64 @@ textarea,
   float: left;
   height: 0;
   pointer-events: none;
+}
+
+/* Compact prose variant for Ask Tala drawer (unlayered so Tailwind utilities never override) */
+.tala-prose-compact {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tala-prose-compact p {
+  margin: 0 0 0.45em;
+}
+
+.tala-prose-compact h1,
+.tala-prose-compact h2,
+.tala-prose-compact h3,
+.tala-prose-compact h4,
+.tala-prose-compact h5,
+.tala-prose-compact h6 {
+  margin: 0.85em 0 0.3em;
+}
+
+.tala-prose-compact ul,
+.tala-prose-compact ol {
+  margin: 0.2em 0 0.5em;
+}
+
+.tala-prose-compact blockquote {
+  margin: 0.5em 0;
+}
+
+.tala-prose-compact pre {
+  padding: 9px 11px;
+  margin: 0.5em 0;
+}
+
+.tala-prose-compact hr {
+  margin: 0.85em 0;
+}
+
+.tala-prose-compact .tala-table-wrap {
+  margin: 0.55em 0;
+}
+
+.tala-prose-compact th,
+.tala-prose-compact td {
+  padding: 5.5px 8px;
+}
+
+.tala-prose-compact td {
+  min-width: 80px;
+}
+
+.tala-prose-compact > :first-child {
+  margin-top: 0;
+}
+
+.tala-prose-compact > :last-child {
+  margin-bottom: 0;
 }
 
 /* Citation highlight in transcript: crisp fading tint, no outline ring */

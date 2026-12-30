@@ -24,7 +24,7 @@ const SHA256 = "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
 const RecommendedID = "large-v3-turbo-q5"
 const DefaultID = RecommendedID
 const FullTurboID = "large-v3-turbo"
-const DefaultLanguage = "taglish"
+const DefaultLanguage = "auto"
 const modelURL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 const CleanupID = "qwen3.5-4b"
 const cleanupURL = "https://huggingface.co/gguf/Qwen3.5-4B-GGUF/resolve/76e05555d64c8d045dd4b9c9f1ebaef1e35d99f7/"
@@ -78,7 +78,7 @@ func (s Settings) DefaultID() string {
 
 func ValidLanguage(language string) bool {
 	switch language {
-	case DefaultLanguage, "auto", "en", "tl":
+	case DefaultLanguage, "taglish", "en", "tl":
 		return true
 	default:
 		return false
@@ -95,10 +95,13 @@ type Settings struct {
 	SkipQuietImports bool              `json:"skipQuietImports,omitempty"`
 	LiveReview       bool              `json:"liveReview,omitempty"`
 	LiveReviewModel  string            `json:"liveReviewModel,omitempty"`
-	MeetingProvider  string            `json:"meetingProvider,omitempty"`
-	MeetingModel     string            `json:"meetingModel,omitempty"`
-	MeetingAccount   string            `json:"meetingAccount,omitempty"`
-	MeetingPrompts   MeetingPrompts    `json:"meetingPrompts,omitzero"`
+	MeetingProvider      string            `json:"meetingProvider,omitempty"`
+	MeetingModel         string            `json:"meetingModel,omitempty"`
+	MeetingAccount       string            `json:"meetingAccount,omitempty"`
+	MeetingReasoning     string            `json:"meetingReasoning,omitempty"`
+	MeetingBaseURL       string            `json:"meetingBaseUrl,omitempty"`
+	MeetingProviderLabel string            `json:"meetingProviderLabel,omitempty"`
+	MeetingPrompts       MeetingPrompts    `json:"meetingPrompts,omitzero"`
 	CustomTemplates  []MeetingTemplate `json:"customTemplates,omitempty"`
 	SkipCloudConfirm bool              `json:"skipCloudConfirm,omitempty"`
 	AudioDevice      string            `json:"audioDevice,omitempty"`
@@ -528,5 +531,14 @@ func (m Manager) EffectiveID(s Settings, statuses map[string]Status) string {
 			}
 		}
 	}
-	return s.DefaultID()
+	id := s.DefaultID()
+	if statuses[id].Path != "" || s.DefaultModel != "" {
+		return id
+	}
+	for _, spec := range catalog {
+		if statuses[spec.ID].Path != "" {
+			return spec.ID
+		}
+	}
+	return id
 }

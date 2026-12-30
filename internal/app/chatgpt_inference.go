@@ -59,13 +59,21 @@ func (p *chatGPTPlan) complete(client *http.Client, target meetingTarget) meetin
 		if err != nil {
 			return "", err
 		}
-		payload, err := json.Marshal(map[string]any{
+		body := map[string]any{
 			"model": target.Model, "instructions": instructions, "store": false, "stream": true,
 			"input": []map[string]string{{"role": "user", "content": evidence}},
 			"text": map[string]any{"format": map[string]any{
 				"type": "json_schema", "name": name, "strict": true, "schema": cloudMeetingSchema(schema),
 			}},
-		})
+		}
+		if target.Reasoning != "" {
+			effort := target.Reasoning
+			if effort == "off" {
+				effort = "none"
+			}
+			body["reasoning"] = map[string]string{"effort": effort}
+		}
+		payload, err := json.Marshal(body)
 		if err != nil {
 			return "", err
 		}
