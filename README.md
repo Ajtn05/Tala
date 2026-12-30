@@ -15,24 +15,24 @@
 </p>
 
 <p align="center">
-  <a href="#new-in-tala-200">What’s new</a> ·
+  <a href="#new-in-tala-210">What’s new</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
 Tala is free, open source, and runs **Whisper locally** on macOS and Linux. After the initial model download, live recording and local-file transcription work offline. The macOS app can also enhance meeting notes offline after a separate model download.
 
-## New in Tala 2.0.0
+## New in Tala 2.1.0
 
-The Mac app now opens to a timeline of your sessions. Choose **New note**, record straight away, or connect Calendar to start a note with the meeting title and attendees filled in.
+Tala 2.1 expands AI note-taking with **Google Antigravity** support, multi-turn **Ask Tala** follow-ups, an adaptive first-run setup walkthrough, and workspace refinements across the Mac app.
 
 [![Tala Home with upcoming meetings and recent sessions](docs/screenshots/home.png)](docs/screenshots/home.png)
 
-- Press **⌘K** to find a session or run a command. Enable optional global hotkeys in **Settings → Audio & Shortcuts** to create a note with **⌥⌘N** or toggle recording with **⌥⌘R**.
-- Type `/` in the notebook for headings, lists, tasks and timestamps. The floating dock keeps the live waveform and recording controls close to your notes.
-- Check a source in **Split** view, double-click a transcript passage to correct it, or use **Ask** to draft a follow-up. Try the new Linen theme in light or dark mode.
+- **More ways to enhance notes:** Connect **Google Antigravity** alongside your **ChatGPT plan**, local **Qwen3.5 4B Q4**, or **API keys** (including custom OpenAI-compatible base URLs, model IDs, and reasoning effort controls) in **Settings → AI Notes**.
+- **Multi-turn Ask Tala (`⌘J`):** Ask follow-up questions with conversation history, quick prompt recipes, and cleaner formatted answers in the floating dock drawer.
+- **Refined workspace & Calendar:** Unified session header controls (`Enhanced ▾ | Transcript │ ◫`), live recording clock, persistent UI zoom, adaptive 4-page setup walkthrough, configurable **Coming up** Calendar lookahead, and **Auto** language detection by default.
 
-[Try the transcript demo](https://tala-one-kappa.vercel.app/#demo) · [Meeting notes guide](docs/meetings.md) · [2.0.0 release notes](docs/releases/v2.0.0.md) · [Earlier releases](https://github.com/Ajtn05/Tala/releases)
+[Try the transcript demo](https://tala-one-kappa.vercel.app/#demo) · [Meeting notes guide](docs/meetings.md) · [2.1.0 release notes](docs/releases/v2.1.0.md) · [Earlier releases](https://github.com/Ajtn05/Tala/releases)
 
 ## What you can do
 
@@ -44,7 +44,7 @@ The Mac app now opens to a timeline of your sessions. Choose **New note**, recor
 | **Choose just one section** | Set start/end timestamps down to milliseconds, and name a fetched link’s transcript before queueing it. Original media timestamps are preserved. |
 | **Follow the work** | See download bytes, speed, and ETA when available, followed by separate transcription progress. Cancel and retry from the queue. |
 | **Read, correct, and share** | Search transcripts, save corrections while keeping the original text, and export TXT, Markdown, SRT, or VTT. The CLI also exports JSON. |
-| **Keep your language** | Taglish mode transcribes English, Tagalog, and mixed Taglish by default. It skips chunks detected as other languages. Automatic mode includes all supported languages. |
+| **Keep your language** | Auto-detect handles English, Filipino, Taglish, and other supported languages by default. Switch to **Taglish**, **English**, or **Filipino** anytime in Settings. |
 | **Make it comfortable** | Choose seven color schemes, light/dark appearance, adjustable text size, and paragraph, single-line, timestamp, or source views. |
 
 | Review and export | Name and trim an import |

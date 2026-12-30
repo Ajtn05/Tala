@@ -497,12 +497,14 @@ kbd {
 .dock-wave i:nth-child(5) { height: 70%; }
 .switcher {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   margin-block: 1.45rem 1rem;
   padding: .3rem;
   border-radius: 999px;
   background: #e9e9f2;
 }
-.switcher button { padding: .55rem 1rem; gap: .45rem; border-radius: inherit; font-size: .9rem; font-weight: 800; }
+.switcher button { padding: .55rem 1rem; gap: .45rem; border-radius: inherit; font-size: .9rem; font-weight: 800; white-space: nowrap; }
 .switcher svg { width: 1rem; height: 1rem; }
 .switcher button:hover { color: var(--accent); }
 .switcher [aria-pressed="true"] { color: var(--accent); background: white; box-shadow: 0 2px 6px #27204920; }

@@ -157,7 +157,7 @@
                 <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
                 May nag-record ba?
               </button></h3>
-              <p data-for="home-shot">On your Mac, record the mic, system audio, or both. Find the lecture by date on Home, or press <kbd>⌘K</kbd> to jump to a session.</p>
+              <p data-for="home-shot">On your Mac, record the mic, system audio, or both. See upcoming meetings from Calendar on Home, or press <kbd>⌘K</kbd> to jump to a session.</p>
             </div>
             <div>
               <h3><button type="button" aria-controls="import-shot" lang="fil">
@@ -178,7 +178,7 @@
         <div class="stage">
           <img class="sticker" src="assets/star.svg" alt="" width="96" height="96" loading="lazy">
           <a class="shot" id="home-shot" href="screenshots/home.png">
-            <img src="screenshots/home.png" width="1720" height="1220" alt="Home with recording controls, upcoming study sessions and a timeline of lectures" loading="lazy">
+            <img src="screenshots/home.png" width="1720" height="1220" alt="Home with recording controls, upcoming meetings across the week and a timeline of lectures" loading="lazy">
           </a>
           <a class="shot" id="import-shot" href="screenshots/import.png">
             <img src="screenshots/import.png" width="1920" height="1560" alt="A lecture trimmed to the section from 03:20 to 12:45 before transcription" loading="lazy">
@@ -194,7 +194,7 @@
       <div class="wrap tour-grid">
         <div class="tour-copy">
           <h2 id="meeting-title" lang="fil">Pahingi ng <span>minutes.</span></h2>
-          <p>Jot down a few questions during the meeting. Click <strong>Enhance</strong> to fill in the answers from the transcript and add a checklist for the group.</p>
+          <p>Jot down a few questions during the meeting. Click <strong>Enhance</strong> to fill in the answers from the transcript, then use <strong>Ask</strong> for follow-ups or a ready-to-send recap.</p>
           <div class="switcher" role="group" aria-label="Compare meeting notes">
             <button type="button" aria-controls="recording-shot">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4ZM14 6l4 4"/></svg>
@@ -203,6 +203,10 @@
             <button type="button" aria-controls="enhanced-shot" aria-pressed="true">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9Zm9-3v6m-3-3h6"/></svg>
               Enhanced
+            </button>
+            <button type="button" aria-controls="ask-shot">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2ZM8 9h8M8 13h5"/></svg>
+              Ask
             </button>
           </div>
           <dl class="note-example" aria-label="Org fair planning">
@@ -225,6 +229,9 @@
           <a class="shot" id="enhanced-shot" href="screenshots/meeting-enhanced.png">
             <img src="screenshots/meeting-enhanced.png" width="1920" height="1440" alt="Answers beside the transcript, with tasks to export volunteer responses and post the schedule in the group chat" loading="lazy">
           </a>
+          <a class="shot" id="ask-shot" href="screenshots/meeting-ask.png">
+            <img src="screenshots/meeting-ask.png" width="1920" height="1440" alt="Multi-turn Ask Tala conversation turning the org fair notes into a short Taglish update for the group chat" loading="lazy">
+          </a>
         </div>
       </div>
     </section>
@@ -241,7 +248,7 @@
       <div class="download-panel">
         <div class="wrap download-inner">
           <div class="download-copy">
-            <h2 id="install-title">Get Tala <span>2.0</span></h2>
+            <h2 id="install-title">Get Tala <span>2.1</span></h2>
             <p>Free and open source. Download Whisper once and transcribe lectures offline, even when the campus Wi-Fi gives up.</p>
             <div class="actions">
               <a class="button" href="https://github.com/Ajtn05/Tala/releases/latest/download/Tala.dmg">
@@ -254,7 +261,7 @@
               </a>
             </div>
             <p class="requirements">Apple silicon · macOS 14.2+ <span>/</span> Linux x86-64</p>
-            <a class="release-link" href="https://github.com/Ajtn05/Tala/releases/tag/v2.0.0">What’s new in 2.0 <span aria-hidden="true">↗</span></a>
+            <a class="release-link" href="https://github.com/Ajtn05/Tala/releases/tag/v2.1.0">What’s new in 2.1 <span aria-hidden="true">↗</span></a>
           </div>
           <div class="reply" aria-label="Sample chat" lang="fil">
             <div class="wave" aria-hidden="true"></div>
@@ -281,7 +288,7 @@
             <ol>
               <li>Open <strong>Tala.dmg</strong> on an Apple silicon Mac running macOS 14.2 or later. Drag Tala into Applications and open it there.</li>
               <li>If macOS blocks the app, follow <a href="https://support.apple.com/en-ph/102445">Apple’s instructions</a> in <strong>System Settings → Privacy &amp; Security</strong>.</li>
-              <li>In <strong>Settings → Models</strong>, download <strong>Whisper Large v3 Turbo Q5</strong> (about 574 MB) or choose an existing supported model.</li>
+              <li>Follow the setup walkthrough (or open <strong>Settings → Models</strong>) to download <strong>Whisper Large v3 Turbo Q5</strong> (about 574 MB) or choose an existing supported model.</li>
               <li>On Home, select your microphone and audio source, then choose <strong>Record</strong>. Allow audio and Documents access when prompted.</li>
             </ol>
           </details>
@@ -295,6 +302,15 @@
             <summary>Import files and links</summary>
             <p>On Mac, click <strong>Files</strong> or drop audio or video onto Home. For a supported URL, paste the link, click <strong>Fetch</strong>, and choose <strong>Add to queue</strong>. Link imports need an internet connection.</p>
             <p>Both downloads include FFmpeg, ffprobe and yt-dlp.</p>
+          </details>
+          <details class="setup">
+            <summary>Set up AI meeting notes</summary>
+            <p>In <strong>Settings → AI Notes</strong>, choose how Tala enhances notes and answers <strong>Ask</strong> follow-ups:</p>
+            <ol>
+              <li><strong>Local (offline):</strong> download <strong>Qwen3.5 4B Q4</strong> to keep note enhancement on your Mac.</li>
+              <li><strong>Subscription plans:</strong> connect <strong>Google Antigravity</strong> or your <strong>ChatGPT plan</strong>.</li>
+              <li><strong>API keys:</strong> use OpenAI, Google Gemini, Anthropic Claude, or any OpenAI-compatible endpoint with a custom base URL, model ID, and reasoning effort.</li>
+            </ol>
           </details>
           <details class="setup">
             <summary>Build from source</summary>
